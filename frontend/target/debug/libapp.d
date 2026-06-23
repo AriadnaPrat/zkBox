@@ -1,0 +1,1 @@
+/mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/app/target/debug/libapp.rlib: /mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/app/src/data_storage/mod.rs /mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/app/src/identity/mod.rs /mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/app/src/lib.rs /mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/app/src/merkle_tree/mod.rs
