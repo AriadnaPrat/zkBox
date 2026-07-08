@@ -1,3 +1,4 @@
+
 struct Group {
     name: String,
     merkle_root: String,
@@ -7,13 +8,13 @@ impl Group {
 
     fn create_group(name: String, merkle_root: String) -> Self {
         let group = Group { 
-                                    name, 
+                                    Database, 
                                     merkle_root
                                 };
 
         
         // Insert the group into the database
-        // TODO
+        Database.insert_group( name, merkle_root);
     }
 
 }

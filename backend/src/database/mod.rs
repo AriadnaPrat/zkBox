@@ -1,5 +1,6 @@
 use postgres::{Client, NoTls};
 use crate::env::Config;
+
 struct Database {
     client: Client,
 }
