@@ -1,6 +1,5 @@
     Blocking waiting for file lock on package cache
     Blocking waiting for file lock on package cache
-    Blocking waiting for file lock on package cache
 error: rustc 1.89.0 is not supported by the following package:
   sysinfo@0.39.3 requires rustc 1.95
 Either upgrade rustc or select compatible dependency versions with

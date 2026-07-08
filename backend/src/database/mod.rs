@@ -1,13 +1,13 @@
 use postgres::{Client, NoTls};
 use crate::env::Config;
 
-struct Database {
+pub struct Database {
     client: Client,
 }
 
 impl Database {
 
-    fn new() -> Self {
+    pub fn new() -> Self {
         let env_config = Config::from_env().expect("Failed to load environment variables");
         let connection_string = format!(
             "host={} user={}",
@@ -41,7 +41,7 @@ impl Database {
         Ok(())
     }
     
-    fn insert_identity(&mut self, public_key: &str) -> Result<(), postgres::Error> {
+    pub fn insert_identity(&mut self, public_key: &str) -> Result<(), postgres::Error> {
         self.client.execute(
             "INSERT INTO identity (public_key) VALUES ($1)",
             &[&public_key],
@@ -49,7 +49,7 @@ impl Database {
         Ok(())
     }
 
-    fn insert_group(&mut self, name: &str, merkle_root: &str) -> Result<(), postgres::Error> {
+    pub fn insert_group(&mut self, name: &str, merkle_root: &str) -> Result<(), postgres::Error> {
         self.client.execute(
             "INSERT INTO groups (name, merkle_root) VALUES ($1, $2)",
             &[&name, &merkle_root],
@@ -57,7 +57,7 @@ impl Database {
         Ok(())
     }
     
-    fn insert_file(&mut self, file_name: &str, file_hash: &str) -> Result<(), postgres::Error> {
+    pub fn insert_file(&mut self, file_name: &str, file_hash: &str) -> Result<(), postgres::Error> {
         self.client.execute(
             "INSERT INTO files (file_name, file_hash) VALUES ($1, $2)",
             &[&file_name, &file_hash],

@@ -1,3 +1,4 @@
+use crate::database::Database;
 
 struct Group {
     name: String,
@@ -6,15 +7,15 @@ struct Group {
 
 impl Group { 
 
-    fn create_group(name: String, merkle_root: String) -> Self {
-        let group = Group { 
-                                    name, 
-                                    merkle_root
-                                };
+    //fn create_group(name: String, merkle_root: String) -> Self {
+    //    let group = Group { 
+    //                                name, 
+    //                                merkle_root
+    //                            };
 
         
         // Insert the group into the database
-        Database.insert_group( name, merkle_root);
-    }
+        // TODO: Handle database errors appropriately
+    //}
 
 }
