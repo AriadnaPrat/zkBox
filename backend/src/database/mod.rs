@@ -10,9 +10,12 @@ impl Database {
     pub fn new() -> Self {
         let env_config = Config::from_env().expect("Failed to load environment variables");
         let connection_string = format!(
-            "host={} user={}",
+            "host={} port={} dbname={} user={} password={}",
             env_config.host,
-            env_config.user
+            env_config.port,
+            env_config.name,
+            env_config.user,
+            env_config.password
         );
         let client = Client::connect(&connection_string, NoTls).expect("Unable database connection");
         Database { client }
