@@ -51,6 +51,14 @@ impl Database {
         )?;
         Ok(())
     }
+    
+    pub fn get_identity(&mut self, pk: &str) -> Result<Option<String>, postgres::Error> {
+        let row = self.client.query_opt(
+            "SELECT public_key FROM identity WHERE public_key = $1",
+            &[&pk],
+        )?;
+        Ok(row.map(|r| r.get(0)))
+    }
 
     pub fn insert_group(&mut self, name: &str, merkle_root: &str) -> Result<(), postgres::Error> {
         self.client.execute(
