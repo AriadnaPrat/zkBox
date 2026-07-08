@@ -1,0 +1,11 @@
+C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\deps\hybrid_array-b170a41fdf568a7b.d: C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hybrid-array-0.4.13\src\lib.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hybrid-array-0.4.13\src\sizes.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hybrid-array-0.4.13\src\flatten.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hybrid-array-0.4.13\src\from_fn.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hybrid-array-0.4.13\src\iter.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hybrid-array-0.4.13\src\traits.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hybrid-array-0.4.13\src\../README.md
+
+C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\deps\libhybrid_array-b170a41fdf568a7b.rmeta: C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hybrid-array-0.4.13\src\lib.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hybrid-array-0.4.13\src\sizes.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hybrid-array-0.4.13\src\flatten.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hybrid-array-0.4.13\src\from_fn.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hybrid-array-0.4.13\src\iter.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hybrid-array-0.4.13\src\traits.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hybrid-array-0.4.13\src\../README.md
+
+C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hybrid-array-0.4.13\src\lib.rs:
+C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hybrid-array-0.4.13\src\sizes.rs:
+C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hybrid-array-0.4.13\src\flatten.rs:
+C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hybrid-array-0.4.13\src\from_fn.rs:
+C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hybrid-array-0.4.13\src\iter.rs:
+C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hybrid-array-0.4.13\src\traits.rs:
+C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hybrid-array-0.4.13\src\../README.md:

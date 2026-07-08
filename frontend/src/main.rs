@@ -6,17 +6,26 @@ use app::identity::Identity;
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
 use ratatui::{
     buffer::Buffer,
-    layout::Rect,
+    layout::{Rect, Constraint, Direction, Layout},
     style::Stylize,
     symbols::border,
     text::{Line, Text},
-    widgets::{Block, Paragraph, Widget},
+    widgets::{Block, Borders, Paragraph, Widget},
     DefaultTerminal, Frame,
 };
+
+enum Screen {
+    Home,
+    myGroups,
+    groupsJoined,
+    createGroup,
+    groupChosen,
+}
 
 #[derive(Debug, Default)]
 pub struct App {
     counter: u8,
+    state: Screen,
     identity: Identity,
     exit: bool,
 }
@@ -33,7 +42,9 @@ impl App {
     }
 
     fn draw(&self, frame: &mut Frame) {
-        frame.render_widget(self, frame.area());
+        fn draw(&self, frame: &mut Frame) {
+            frame.render_widget(self, frame.area());
+        }
     }
 
     fn handle_events(&mut self) -> io::Result<()> {
@@ -62,14 +73,6 @@ impl App {
 
     fn exit(&mut self) {
         self.exit = true;
-    }
-
-    fn increment_counter(&mut self) {
-        self.counter += 1;
-    }
-
-    fn decrement_counter(&mut self) {
-        self.counter -= 1;
     }
 
     fn session(&mut self) -> anyhow::Result<()> {
