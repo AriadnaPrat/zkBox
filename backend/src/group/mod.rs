@@ -8,7 +8,7 @@ impl Group {
 
     fn create_group(name: String, merkle_root: String) -> Self {
         let group = Group { 
-                                    Database, 
+                                    name, 
                                     merkle_root
                                 };
 
