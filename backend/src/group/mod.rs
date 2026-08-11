@@ -1,21 +1,37 @@
 use crate::database::Database;
 
 struct Group {
-    name: String,
-    merkle_root: String,
+    name: &str,
+    merkle_root: &str,
+    owner_pk: &str,
 }
 
 impl Group { 
 
-    //fn create_group(name: String, merkle_root: String) -> Self {
-    //    let group = Group { 
-    //                                name, 
-    //                                merkle_root
-    //                            };
+    fn store_group(name: &str, merkle_root: &str, owner_pk: &str, db: &mut Database) -> () {
+        let group = Group { 
+                                    name, 
+                                    merkle_root,
+                                    owner_pk
+                                };
 
         
         // Insert the group into the database
-        // TODO: Handle database errors appropriately
-    //}
+        db.insert_group(name, merkle_root, owner_pk);
+
+        ()  
+    }
+
+    pub fn insert_member(root: &str, member: &str, db: &mut Database) -> () {
+
+        // Modify group's root to include the new member
+        
+
+
+        // Insert the member into the database
+        db.insert_member(root, member);
+
+        ()
+    }
 
 }

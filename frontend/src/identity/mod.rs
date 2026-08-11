@@ -1,58 +1,54 @@
-use k256::ecdsa::SigningKey;
+use rand::RngCore;
+use semaphore::identity::Identity;
+use crate::env::Config;
 use keyring::Entry;
-use rand::rngs::OsRng;
 
-const SERVICE: &str = "cli-monitor";
-const SK_KEY: &str = "secret_key";
-const PK_KEY: &str = "public_key";
-
-#[derive(Debug, Default)]
-pub struct Identity {
-    pub public_key: String,
+#[derive(Debug)]
+pub struct IdentityUser {
+    identity_item: Identity,
+    commitment: String,
 }
 
-impl Identity {
+impl IdentityUser {
 
-    // Generate sk and pk
-    pub fn generate() -> anyhow::Result<Self> {
+    // Creates a new IdentityUser with a generated identity and commitment
+    pub fn new() -> Self {
 
-        let sk = SigningKey::random(&mut OsRng);
-        let pk = sk.verifying_key();
+        // Verify that a secret is stored in our system KeyChain
+        let conf = Config::from_env().expect("Failed to load environment variables");
+        let service = conf.service.as_str();
+        let user = conf.user.as_str();
+        let entry = Entry::new(service, user).unwrap();
+        let mut secret_temp = String::new();
 
-        Entry::new(SERVICE, SK_KEY)?.set_password(&hex::encode(sk.to_bytes()))?;
-        Entry::new(SERVICE, PK_KEY)?.set_password(&hex::encode(pk.to_sec1_bytes()))?;
+        if let Ok(secret) = entry.get_password() {
+            
+        } else {
 
-        Self::load()
+            // Otherwise, generate a random secret key with a high entropy (256 bits) using the OsRng
+            let mut bytes = [0u8; 32];
+            rand::thread_rng().try_fill_bytes(&mut bytes);
+
+            let secret = hex::encode(bytes);
+
+            // Store the secret
+            entry.set_password(&secret);
+        }
+
+        secret_temp = secret;
+
+        // Create a new Identity using the secret key
+        let identity_item = Identity::new(secret_temp.to_bytes);
+        let commitment = identity_item.commitment();
+
+        IdentityUser {
+            identity_item,
+            commitment,
+        }
     }
 
-    // Load pk from disk
-    pub fn load() -> anyhow::Result<Self> {
-        Ok(Self {
-            public_key: Entry::new(SERVICE, PK_KEY)?
-                .get_password()
-                .map_err(|_| anyhow::anyhow!("No identity in keychain"))?,
-        })
+    pub fn get_commitment(&self) -> &str {
+        &self.commitment
     }
 
-    // Init session or create a user
-    pub fn init_session() -> anyhow::Result<(Self, bool)> {
-        Self::load()
-            .map(|i| (i, false))
-            .or_else(|_| Self::generate().map(|i| (i, true)))
-    }
-
-    // Sign a message
-    pub fn signing_key(&self) -> anyhow::Result<SigningKey> {
-
-        let sk_hex = Entry::new(SERVICE, SK_KEY)?
-            .get_password()
-            .map_err(|_| anyhow::anyhow!("No SK in keychain"))?;
-
-        Ok(SigningKey::from_bytes(hex::decode(sk_hex)?.as_slice().into())?)
-    }
-
-    // Return public key
-    pub fn public_key(&self) -> &str {
-        &self.public_key
-    }
 }

@@ -7,3 +7,6 @@ edition = "2024"
 dotenv = "0.15.0"
 lib = "0.0.2"
 postgres = "0.19.14"
+semaphore-protocol = "0.1"
+tokio = { version = "1.53.1", features = ["full"] }
+axum = "0.8.9"

@@ -1,0 +1,9 @@
+C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\deps\enum_ordinalize_derive-d440e5544f278ae5.d: C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\enum-ordinalize-derive-4.4.1\src\lib.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\enum-ordinalize-derive-4.4.1\src\int128.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\enum-ordinalize-derive-4.4.1\src\int_wrapper.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\enum-ordinalize-derive-4.4.1\src\panic.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\enum-ordinalize-derive-4.4.1\src\variant_type.rs
+
+C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\deps\enum_ordinalize_derive-d440e5544f278ae5.dll: C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\enum-ordinalize-derive-4.4.1\src\lib.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\enum-ordinalize-derive-4.4.1\src\int128.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\enum-ordinalize-derive-4.4.1\src\int_wrapper.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\enum-ordinalize-derive-4.4.1\src\panic.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\enum-ordinalize-derive-4.4.1\src\variant_type.rs
+
+C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\enum-ordinalize-derive-4.4.1\src\lib.rs:
+C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\enum-ordinalize-derive-4.4.1\src\int128.rs:
+C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\enum-ordinalize-derive-4.4.1\src\int_wrapper.rs:
+C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\enum-ordinalize-derive-4.4.1\src\panic.rs:
+C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\enum-ordinalize-derive-4.4.1\src\variant_type.rs:

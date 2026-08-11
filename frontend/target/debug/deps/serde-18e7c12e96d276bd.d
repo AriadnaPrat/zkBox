@@ -1,0 +1,14 @@
+/mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/frontend/target/debug/deps/serde-18e7c12e96d276bd.d: /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/lib.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/integer128.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/mod.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/de.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/ser.rs /mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/frontend/target/debug/build/serde-1feedd8d8b4a6bc4/out/private.rs
+
+/mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/frontend/target/debug/deps/libserde-18e7c12e96d276bd.rlib: /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/lib.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/integer128.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/mod.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/de.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/ser.rs /mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/frontend/target/debug/build/serde-1feedd8d8b4a6bc4/out/private.rs
+
+/mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/frontend/target/debug/deps/libserde-18e7c12e96d276bd.rmeta: /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/lib.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/integer128.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/mod.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/de.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/ser.rs /mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/frontend/target/debug/build/serde-1feedd8d8b4a6bc4/out/private.rs
+
+/home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/lib.rs:
+/home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/integer128.rs:
+/home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/mod.rs:
+/home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/de.rs:
+/home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/ser.rs:
+/mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/frontend/target/debug/build/serde-1feedd8d8b4a6bc4/out/private.rs:
+
+# env-dep:OUT_DIR=/mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/frontend/target/debug/build/serde-1feedd8d8b4a6bc4/out

@@ -1,0 +1,14 @@
+/mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/backend/target/debug/deps/thiserror-eb69ac0e0e7e440d.d: /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.19/src/lib.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.19/src/aserror.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.19/src/display.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.19/src/var.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.19/src/private.rs /mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/backend/target/debug/build/thiserror-9106b1af0c2c642b/out/private.rs
+
+/mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/backend/target/debug/deps/libthiserror-eb69ac0e0e7e440d.rlib: /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.19/src/lib.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.19/src/aserror.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.19/src/display.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.19/src/var.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.19/src/private.rs /mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/backend/target/debug/build/thiserror-9106b1af0c2c642b/out/private.rs
+
+/mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/backend/target/debug/deps/libthiserror-eb69ac0e0e7e440d.rmeta: /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.19/src/lib.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.19/src/aserror.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.19/src/display.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.19/src/var.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.19/src/private.rs /mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/backend/target/debug/build/thiserror-9106b1af0c2c642b/out/private.rs
+
+/home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.19/src/lib.rs:
+/home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.19/src/aserror.rs:
+/home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.19/src/display.rs:
+/home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.19/src/var.rs:
+/home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.19/src/private.rs:
+/mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/backend/target/debug/build/thiserror-9106b1af0c2c642b/out/private.rs:
+
+# env-dep:OUT_DIR=/mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/backend/target/debug/build/thiserror-9106b1af0c2c642b/out

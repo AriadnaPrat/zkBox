@@ -17,7 +17,7 @@ impl Config {
             user: env::var("DB_USER")?,
             password: env::var("DB_PASSWORD")?,
             name: env::var("DB_NAME")?,
-            port: env::var("DB_PORT")?.parse().unwrap_or(5432), // Default to 5432 if not set
+            port: env::var("DB_PORT")?.parse().unwrap(), // Default to 5432 if not set
         })
     }
 }

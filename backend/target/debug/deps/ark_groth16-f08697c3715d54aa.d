@@ -1,0 +1,10 @@
+C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\deps\ark_groth16-f08697c3715d54aa.d: C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-groth16-0.5.0\src\lib.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-groth16-0.5.0\src\r1cs_to_qap.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-groth16-0.5.0\src\data_structures.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-groth16-0.5.0\src\generator.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-groth16-0.5.0\src\prover.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-groth16-0.5.0\src\verifier.rs
+
+C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\deps\libark_groth16-f08697c3715d54aa.rmeta: C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-groth16-0.5.0\src\lib.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-groth16-0.5.0\src\r1cs_to_qap.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-groth16-0.5.0\src\data_structures.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-groth16-0.5.0\src\generator.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-groth16-0.5.0\src\prover.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-groth16-0.5.0\src\verifier.rs
+
+C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-groth16-0.5.0\src\lib.rs:
+C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-groth16-0.5.0\src\r1cs_to_qap.rs:
+C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-groth16-0.5.0\src\data_structures.rs:
+C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-groth16-0.5.0\src\generator.rs:
+C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-groth16-0.5.0\src\prover.rs:
+C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-groth16-0.5.0\src\verifier.rs:

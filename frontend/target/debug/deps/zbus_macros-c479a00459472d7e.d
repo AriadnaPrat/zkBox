@@ -1,0 +1,10 @@
+/mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/frontend/target/debug/deps/zbus_macros-c479a00459472d7e.d: /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.16.0/src/lib.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.16.0/src/error.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.16.0/src/iface.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.16.0/src/proxy.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.16.0/src/utils.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.16.0/src/../README.md
+
+/mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/frontend/target/debug/deps/libzbus_macros-c479a00459472d7e.so: /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.16.0/src/lib.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.16.0/src/error.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.16.0/src/iface.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.16.0/src/proxy.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.16.0/src/utils.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.16.0/src/../README.md
+
+/home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.16.0/src/lib.rs:
+/home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.16.0/src/error.rs:
+/home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.16.0/src/iface.rs:
+/home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.16.0/src/proxy.rs:
+/home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.16.0/src/utils.rs:
+/home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.16.0/src/../README.md:

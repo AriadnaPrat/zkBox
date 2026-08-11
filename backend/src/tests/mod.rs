@@ -19,19 +19,33 @@ mod tests {
     fn create_database() {
 
         let mut db = Database::new();
+        db.drop_tables().expect("Failed to drop database tables");
         db.create_db().expect("Failed to create database tables");
+
         assert!(db.create_db().is_ok());
 
     }
 
-    // Insert an identity and recover it from the database
     #[test]
-    fn insert_identity_test() {
+    fn insert_group() -> Result<(), Box<dyn std::error::Error>> {
+
         let mut db = Database::new();
+        db.drop_tables().expect("Failed to drop database tables");
         db.create_db().expect("Failed to create database tables");
-        let pk = "test_public";
-        let _ = db.insert_identity(pk);
-        assert_eq!(&db.get_identity(pk).unwrap().expect("REASON"),pk);
-    
+
+        let group_name = "Test Group";
+        let merkle_root = "Test Merkle Root";
+        let owner_pk = "Test Owner Public Key";
+        let public_key = "Test Owner Public Key";
+
+        // Insert an identity and group into the database
+        db.insert_identity(public_key);
+        db.insert_group(group_name, merkle_root, owner_pk)?;
+
+        let groups = db.get_my_groups(owner_pk).expect("Failed to retrieve groups");
+
+        assert!(group_name == groups[0].0);
+        Ok(())
     }
+
 }
