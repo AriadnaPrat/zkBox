@@ -1,5 +1,5 @@
-# Generado por Cargo
-/target/
+# Artefactos de compilación de Cargo (en cualquier subcarpeta: backend/, frontend/)
+target/
 
 # Backups guardados por rustfmt
 **/*.rs.bk
@@ -9,6 +9,7 @@
 
 # Variables de entorno / secretos locales
 .env
+.env.*
 
 # Archivos de configuración de editores/IDEs
 .idea/
@@ -18,6 +19,3 @@
 # Archivos del sistema operativo
 .DS_Store
 Thumbs.db
-
-# Cargo.lock: descomenta la siguiente línea si es una librería (no un binario)
-# Cargo.lock

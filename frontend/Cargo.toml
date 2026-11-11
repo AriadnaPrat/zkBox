@@ -1,5 +1,5 @@
 [package]
-name = "app"
+name = "frontend"
 version = "0.1.0"
 description = "A basic CLI-monitor"
 authors = ["ariadna"]
@@ -10,15 +10,17 @@ edition = "2024"
 anyhow = "1.0.102"
 color-eyre = "0.6.3"
 crossterm = "0.29.0"
-dirs = "6.0.0"
+dirs = "7.0.0"
+dotenv = "0.15.0"
 hex = "0.4.3"
+io = "0.0.2"
 k256 = "0.13.4"
 keyring = "4.1.1"
 rand = "0.8"
 ratatui = "0.30.0"
 secp256k1 = "0.31.1"
 semaphore-protocol = "0.1.0"
-serde = "1.0.228"
+serde = "1.0.229"
 sysinfo = "0.39.3"
 
 [profile.release]

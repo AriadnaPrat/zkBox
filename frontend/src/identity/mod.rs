@@ -1,12 +1,14 @@
 use rand::RngCore;
+use semaphore::group::{Element, Group};
 use semaphore::identity::Identity;
 use crate::env::Config;
 use keyring::Entry;
+use semaphore::utils::to_element;
 
 #[derive(Debug)]
 pub struct IdentityUser {
     identity_item: Identity,
-    commitment: String,
+    commitment: [u8; 32],
 }
 
 impl IdentityUser {
@@ -19,9 +21,9 @@ impl IdentityUser {
         let service = conf.service.as_str();
         let user = conf.user.as_str();
         let entry = Entry::new(service, user).unwrap();
-        let mut secret_temp = String::new();
+        let mut secret = String::new();
 
-        if let Ok(secret) = entry.get_password() {
+        if let Ok(_) = entry.get_password() {
             
         } else {
 
@@ -29,25 +31,23 @@ impl IdentityUser {
             let mut bytes = [0u8; 32];
             rand::thread_rng().try_fill_bytes(&mut bytes);
 
-            let secret = hex::encode(bytes);
+            secret = hex::encode(bytes);
 
             // Store the secret
             entry.set_password(&secret);
         }
 
-        secret_temp = secret;
-
         // Create a new Identity using the secret key
-        let identity_item = Identity::new(secret_temp.to_bytes);
-        let commitment = identity_item.commitment();
+        let identity_item = Identity::new(secret.as_bytes());
+        let commitment = to_element(*identity_item.clone().commitment());
 
         IdentityUser {
             identity_item,
-            commitment,
+            commitment: commitment,
         }
     }
 
-    pub fn get_commitment(&self) -> &str {
+    pub fn get_commitment(&self) -> &[u8; 32] {
         &self.commitment
     }
 
