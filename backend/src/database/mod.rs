@@ -68,6 +68,7 @@ impl Database {
     }
     
     pub fn insert_identity(&mut self, public_key: &str) -> Result<(), postgres::Error> {
+
         self.client.execute(
             "INSERT INTO identity (public_key) VALUES ($1) ON CONFLICT (public_key) DO NOTHING",
             &[&public_key],
