@@ -1,0 +1,23 @@
+# Generado por Cargo
+/target/
+
+# Backups guardados por rustfmt
+**/*.rs.bk
+
+# Archivos de caché de MSVC
+*.pdb
+
+# Variables de entorno / secretos locales
+.env
+
+# Archivos de configuración de editores/IDEs
+.idea/
+.vscode/
+*.iml
+
+# Archivos del sistema operativo
+.DS_Store
+Thumbs.db
+
+# Cargo.lock: descomenta la siguiente línea si es una librería (no un binario)
+# Cargo.lock

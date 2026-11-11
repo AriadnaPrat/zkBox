@@ -1,8 +1,9 @@
     Blocking waiting for file lock on package cache
     Blocking waiting for file lock on package cache
     Blocking waiting for file lock on package cache
-   5.526074400s  INFO prepare_target{force=false package_id=backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend) target="backend"}: cargo::core::compiler::fingerprint: fingerprint error for backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend)/Check { test: false }/TargetInner { name_inferred: true, ..: lib_target("backend", ["lib"], "C:\\Users\\ariad\\Documents\\GitHub\\CLI-monitor\\backend\\src\\lib.rs", Edition2024) }
-   5.527058900s  INFO prepare_target{force=false package_id=backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend) target="backend"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\backend-54985d9eb82439bd\lib-backend`
+    Blocking waiting for file lock on build directory
+  88.859835400s  INFO prepare_target{force=false package_id=backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend) target="backend"}: cargo::core::compiler::fingerprint: fingerprint error for backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend)/Check { test: false }/TargetInner { name_inferred: true, ..: lib_target("backend", ["lib"], "C:\\Users\\ariad\\Documents\\GitHub\\CLI-monitor\\backend\\src\\lib.rs", Edition2024) }
+  88.861248900s  INFO prepare_target{force=false package_id=backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend) target="backend"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\backend-54985d9eb82439bd\lib-backend`
 
 Caused by:
     The system cannot find the file specified. (os error 2)
@@ -29,8 +30,8 @@ Stack backtrace:
   18: git_midx_writer_dump
   19: BaseThreadInitThunk
   20: RtlUserThreadStart
-   7.675636900s  INFO prepare_target{force=false package_id=semaphore-protocol v0.1.0 target="semaphore"}: cargo::core::compiler::fingerprint: fingerprint error for semaphore-protocol v0.1.0/Check { test: false }/TargetInner { ..: lib_target("semaphore", ["lib"], "C:\\Users\\ariad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\semaphore-protocol-0.1.0\\src\\lib.rs", Edition2024) }
-   7.675667200s  INFO prepare_target{force=false package_id=semaphore-protocol v0.1.0 target="semaphore"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\semaphore-protocol-f7f91a4c24d3dd3f\lib-semaphore`
+  90.525979200s  INFO prepare_target{force=false package_id=semaphore-protocol v0.1.0 target="semaphore"}: cargo::core::compiler::fingerprint: fingerprint error for semaphore-protocol v0.1.0/Check { test: false }/TargetInner { ..: lib_target("semaphore", ["lib"], "C:\\Users\\ariad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\semaphore-protocol-0.1.0\\src\\lib.rs", Edition2024) }
+  90.526034400s  INFO prepare_target{force=false package_id=semaphore-protocol v0.1.0 target="semaphore"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\semaphore-protocol-f7f91a4c24d3dd3f\lib-semaphore`
 
 Caused by:
     The system cannot find the file specified. (os error 2)
@@ -58,8 +59,8 @@ Stack backtrace:
   19: git_midx_writer_dump
   20: BaseThreadInitThunk
   21: RtlUserThreadStart
-   8.426097800s  INFO prepare_target{force=false package_id=circom-prover v0.1.4 target="circom_prover"}: cargo::core::compiler::fingerprint: fingerprint error for circom-prover v0.1.4/Check { test: false }/TargetInner { ..: lib_target("circom_prover", ["lib"], "C:\\Users\\ariad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\circom-prover-0.1.4\\src\\lib.rs", Edition2021) }
-   8.426135300s  INFO prepare_target{force=false package_id=circom-prover v0.1.4 target="circom_prover"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\circom-prover-0a30b69adec2abd9\lib-circom_prover`
+  91.233116800s  INFO prepare_target{force=false package_id=circom-prover v0.1.4 target="circom_prover"}: cargo::core::compiler::fingerprint: fingerprint error for circom-prover v0.1.4/Check { test: false }/TargetInner { ..: lib_target("circom_prover", ["lib"], "C:\\Users\\ariad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\circom-prover-0.1.4\\src\\lib.rs", Edition2021) }
+  91.233171300s  INFO prepare_target{force=false package_id=circom-prover v0.1.4 target="circom_prover"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\circom-prover-0a30b69adec2abd9\lib-circom_prover`
 
 Caused by:
     The system cannot find the file specified. (os error 2)
@@ -88,8 +89,8 @@ Stack backtrace:
   20: git_midx_writer_dump
   21: BaseThreadInitThunk
   22: RtlUserThreadStart
-   8.703836200s  INFO prepare_target{force=false package_id=circom-witnesscalc v0.2.1 target="circom_witnesscalc"}: cargo::core::compiler::fingerprint: fingerprint error for circom-witnesscalc v0.2.1/Check { test: false }/TargetInner { ..: lib_target("circom_witnesscalc", ["lib", "staticlib", "cdylib"], "C:\\Users\\ariad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\circom-witnesscalc-0.2.1\\src\\lib.rs", Edition2021) }
-   8.703873500s  INFO prepare_target{force=false package_id=circom-witnesscalc v0.2.1 target="circom_witnesscalc"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\circom-witnesscalc-db9de6d2a5c26ad9\lib-circom_witnesscalc`
+  91.535554500s  INFO prepare_target{force=false package_id=circom-witnesscalc v0.2.1 target="circom_witnesscalc"}: cargo::core::compiler::fingerprint: fingerprint error for circom-witnesscalc v0.2.1/Check { test: false }/TargetInner { ..: lib_target("circom_witnesscalc", ["lib", "staticlib", "cdylib"], "C:\\Users\\ariad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\circom-witnesscalc-0.2.1\\src\\lib.rs", Edition2021) }
+  91.535592200s  INFO prepare_target{force=false package_id=circom-witnesscalc v0.2.1 target="circom_witnesscalc"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\circom-witnesscalc-db9de6d2a5c26ad9\lib-circom_witnesscalc`
 
 Caused by:
     The system cannot find the file specified. (os error 2)
@@ -119,8 +120,8 @@ Stack backtrace:
   21: git_midx_writer_dump
   22: BaseThreadInitThunk
   23: RtlUserThreadStart
-   8.705622500s  INFO prepare_target{force=false package_id=circom-witnesscalc v0.2.1 target="build-script-build"}: cargo::core::compiler::fingerprint: fingerprint error for circom-witnesscalc v0.2.1/RunCustomBuild/TargetInner { ..: custom_build_target("build-script-build", "C:\\Users\\ariad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\circom-witnesscalc-0.2.1\\build.rs", Edition2021) }
-   8.705649600s  INFO prepare_target{force=false package_id=circom-witnesscalc v0.2.1 target="build-script-build"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\circom-witnesscalc-f91683eec7202b60\run-build-script-build-script-build`
+  91.539702800s  INFO prepare_target{force=false package_id=circom-witnesscalc v0.2.1 target="build-script-build"}: cargo::core::compiler::fingerprint: fingerprint error for circom-witnesscalc v0.2.1/RunCustomBuild/TargetInner { ..: custom_build_target("build-script-build", "C:\\Users\\ariad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\circom-witnesscalc-0.2.1\\build.rs", Edition2021) }
+  91.539763000s  INFO prepare_target{force=false package_id=circom-witnesscalc v0.2.1 target="build-script-build"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\circom-witnesscalc-f91683eec7202b60\run-build-script-build-script-build`
 
 Caused by:
     The system cannot find the file specified. (os error 2)
@@ -152,8 +153,8 @@ Stack backtrace:
   23: git_midx_writer_dump
   24: BaseThreadInitThunk
   25: RtlUserThreadStart
-  10.530858700s  INFO prepare_target{force=false package_id=openssl v0.10.81 target="openssl"}: cargo::core::compiler::fingerprint: fingerprint error for openssl v0.10.81/Check { test: false }/TargetInner { ..: lib_target("openssl", ["lib"], "C:\\Users\\ariad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\openssl-0.10.81\\src\\lib.rs", Edition2021) }
-  10.530897100s  INFO prepare_target{force=false package_id=openssl v0.10.81 target="openssl"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\openssl-54c06ca4e081778f\lib-openssl`
+  93.107102000s  INFO prepare_target{force=false package_id=openssl v0.10.81 target="openssl"}: cargo::core::compiler::fingerprint: fingerprint error for openssl v0.10.81/Check { test: false }/TargetInner { ..: lib_target("openssl", ["lib"], "C:\\Users\\ariad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\openssl-0.10.81\\src\\lib.rs", Edition2021) }
+  93.107163000s  INFO prepare_target{force=false package_id=openssl v0.10.81 target="openssl"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\openssl-54c06ca4e081778f\lib-openssl`
 
 Caused by:
     The system cannot find the file specified. (os error 2)
@@ -182,8 +183,8 @@ Stack backtrace:
   20: git_midx_writer_dump
   21: BaseThreadInitThunk
   22: RtlUserThreadStart
-  10.649030200s  INFO prepare_target{force=false package_id=openssl v0.10.81 target="build-script-build"}: cargo::core::compiler::fingerprint: fingerprint error for openssl v0.10.81/RunCustomBuild/TargetInner { ..: custom_build_target("build-script-build", "C:\\Users\\ariad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\openssl-0.10.81\\build.rs", Edition2021) }
-  10.649068300s  INFO prepare_target{force=false package_id=openssl v0.10.81 target="build-script-build"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\openssl-1eb554d333ee79c0\run-build-script-build-script-build`
+  93.155978200s  INFO prepare_target{force=false package_id=openssl v0.10.81 target="build-script-build"}: cargo::core::compiler::fingerprint: fingerprint error for openssl v0.10.81/RunCustomBuild/TargetInner { ..: custom_build_target("build-script-build", "C:\\Users\\ariad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\openssl-0.10.81\\build.rs", Edition2021) }
+  93.156033200s  INFO prepare_target{force=false package_id=openssl v0.10.81 target="build-script-build"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\openssl-1eb554d333ee79c0\run-build-script-build-script-build`
 
 Caused by:
     The system cannot find the file specified. (os error 2)
@@ -214,8 +215,8 @@ Stack backtrace:
   22: git_midx_writer_dump
   23: BaseThreadInitThunk
   24: RtlUserThreadStart
-  10.662599800s  INFO prepare_target{force=false package_id=openssl-sys v0.9.117 target="build-script-main"}: cargo::core::compiler::fingerprint: fingerprint error for openssl-sys v0.9.117/RunCustomBuild/TargetInner { ..: custom_build_target("build-script-main", "C:\\Users\\ariad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\openssl-sys-0.9.117\\build\\main.rs", Edition2021) }
-  10.662623400s  INFO prepare_target{force=false package_id=openssl-sys v0.9.117 target="build-script-main"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\openssl-sys-747affa6903532cd\run-build-script-build-script-main`
+  93.157805900s  INFO prepare_target{force=false package_id=openssl-sys v0.9.117 target="build-script-main"}: cargo::core::compiler::fingerprint: fingerprint error for openssl-sys v0.9.117/RunCustomBuild/TargetInner { ..: custom_build_target("build-script-main", "C:\\Users\\ariad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\openssl-sys-0.9.117\\build\\main.rs", Edition2021) }
+  93.157847600s  INFO prepare_target{force=false package_id=openssl-sys v0.9.117 target="build-script-main"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\openssl-sys-747affa6903532cd\run-build-script-build-script-main`
 
 Caused by:
     The system cannot find the file specified. (os error 2)
@@ -247,8 +248,8 @@ Stack backtrace:
   23: git_midx_writer_dump
   24: BaseThreadInitThunk
   25: RtlUserThreadStart
-  10.664706800s  INFO prepare_target{force=false package_id=openssl-sys v0.9.117 target="openssl_sys"}: cargo::core::compiler::fingerprint: fingerprint error for openssl-sys v0.9.117/Check { test: false }/TargetInner { ..: lib_target("openssl_sys", ["lib"], "C:\\Users\\ariad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\openssl-sys-0.9.117\\src\\lib.rs", Edition2021) }
-  10.664751300s  INFO prepare_target{force=false package_id=openssl-sys v0.9.117 target="openssl_sys"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\openssl-sys-854d122ef43935e7\lib-openssl_sys`
+  93.185307900s  INFO prepare_target{force=false package_id=openssl-sys v0.9.117 target="openssl_sys"}: cargo::core::compiler::fingerprint: fingerprint error for openssl-sys v0.9.117/Check { test: false }/TargetInner { ..: lib_target("openssl_sys", ["lib"], "C:\\Users\\ariad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\openssl-sys-0.9.117\\src\\lib.rs", Edition2021) }
+  93.185357400s  INFO prepare_target{force=false package_id=openssl-sys v0.9.117 target="openssl_sys"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\openssl-sys-854d122ef43935e7\lib-openssl_sys`
 
 Caused by:
     The system cannot find the file specified. (os error 2)
@@ -278,8 +279,8 @@ Stack backtrace:
   21: git_midx_writer_dump
   22: BaseThreadInitThunk
   23: RtlUserThreadStart
-  11.334596300s  INFO prepare_target{force=false package_id=backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend) target="backend"}: cargo::core::compiler::fingerprint: fingerprint error for backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend)/Check { test: true }/TargetInner { name_inferred: true, ..: lib_target("backend", ["lib"], "C:\\Users\\ariad\\Documents\\GitHub\\CLI-monitor\\backend\\src\\lib.rs", Edition2024) }
-  11.334640200s  INFO prepare_target{force=false package_id=backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend) target="backend"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\backend-704da95180b4c177\test-lib-backend`
+  93.669072300s  INFO prepare_target{force=false package_id=backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend) target="backend"}: cargo::core::compiler::fingerprint: fingerprint error for backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend)/Check { test: true }/TargetInner { name_inferred: true, ..: lib_target("backend", ["lib"], "C:\\Users\\ariad\\Documents\\GitHub\\CLI-monitor\\backend\\src\\lib.rs", Edition2024) }
+  93.669205200s  INFO prepare_target{force=false package_id=backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend) target="backend"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\backend-704da95180b4c177\test-lib-backend`
 
 Caused by:
     The system cannot find the file specified. (os error 2)
@@ -306,8 +307,8 @@ Stack backtrace:
   18: git_midx_writer_dump
   19: BaseThreadInitThunk
   20: RtlUserThreadStart
-  11.336890400s  INFO prepare_target{force=false package_id=backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend) target="backend"}: cargo::core::compiler::fingerprint: fingerprint error for backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend)/Check { test: false }/TargetInner { name: "backend", doc: true, ..: with_path("C:\\Users\\ariad\\Documents\\GitHub\\CLI-monitor\\backend\\src\\main.rs", Edition2024) }
-  11.336916200s  INFO prepare_target{force=false package_id=backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend) target="backend"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\backend-9673edb4b393c21c\bin-backend`
+  93.674375600s  INFO prepare_target{force=false package_id=backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend) target="backend"}: cargo::core::compiler::fingerprint: fingerprint error for backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend)/Check { test: false }/TargetInner { name: "backend", doc: true, ..: with_path("C:\\Users\\ariad\\Documents\\GitHub\\CLI-monitor\\backend\\src\\main.rs", Edition2024) }
+  93.674431500s  INFO prepare_target{force=false package_id=backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend) target="backend"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\backend-9673edb4b393c21c\bin-backend`
 
 Caused by:
     The system cannot find the file specified. (os error 2)
@@ -334,8 +335,8 @@ Stack backtrace:
   18: git_midx_writer_dump
   19: BaseThreadInitThunk
   20: RtlUserThreadStart
-  11.338652000s  INFO prepare_target{force=false package_id=backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend) target="backend"}: cargo::core::compiler::fingerprint: fingerprint error for backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend)/Check { test: true }/TargetInner { name: "backend", doc: true, ..: with_path("C:\\Users\\ariad\\Documents\\GitHub\\CLI-monitor\\backend\\src\\main.rs", Edition2024) }
-  11.338678600s  INFO prepare_target{force=false package_id=backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend) target="backend"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\backend-969c99545e2c3853\test-bin-backend`
+  93.677838300s  INFO prepare_target{force=false package_id=backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend) target="backend"}: cargo::core::compiler::fingerprint: fingerprint error for backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend)/Check { test: true }/TargetInner { name: "backend", doc: true, ..: with_path("C:\\Users\\ariad\\Documents\\GitHub\\CLI-monitor\\backend\\src\\main.rs", Edition2024) }
+  93.677899500s  INFO prepare_target{force=false package_id=backend v0.1.0 (C:\Users\ariad\Documents\GitHub\CLI-monitor\backend) target="backend"}: cargo::core::compiler::fingerprint:     err: failed to read `C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\.fingerprint\backend-969c99545e2c3853\test-bin-backend`
 
 Caused by:
     The system cannot find the file specified. (os error 2)
@@ -441,7 +442,8 @@ Caused by:
   X86_64_PC_WINDOWS_MSVC_OPENSSL_CONFIG_DIR unset
   cargo:rerun-if-env-changed=OPENSSL_CONFIG_DIR
   OPENSSL_CONFIG_DIR unset
-  running "perl" "./Configure" "--prefix=C:/Users/ariad/Documents/GitHub/CLI-monitor/backend/target/debug/build/openssl-sys-747affa6903532cd/out/openssl-build/install" "--openssldir=SYS$MANAGER:[OPENSSL]" "no-shared" "no-module" "no-tests" "no-comp" "no-zlib" "no-zlib-dynamic" "--libdir=lib" "no-ssl3" "no-md2" "no-rc5" "no-weak-ssl-ciphers" "no-camellia" "no-idea" "no-seed" "no-capieng" "no-asm" "VC-WIN64A"
+  openssl-src: Enable the assembly language routines in building OpenSSL.
+  running "perl" "./Configure" "--prefix=C:/Users/ariad/Documents/GitHub/CLI-monitor/backend/target/debug/build/openssl-sys-747affa6903532cd/out/openssl-build/install" "--openssldir=SYS$MANAGER:[OPENSSL]" "no-shared" "no-module" "no-tests" "no-comp" "no-zlib" "no-zlib-dynamic" "--libdir=lib" "no-ssl3" "no-md2" "no-rc5" "no-weak-ssl-ciphers" "no-camellia" "no-idea" "no-seed" "no-capieng" "VC-WIN64A"
   cargo:warning=configuring OpenSSL build: Command 'perl' not found. Is perl installed?
   cargo:warning=openssl-src: failed to build OpenSSL from source
 
@@ -451,7 +453,7 @@ Caused by:
 
   Error configuring OpenSSL build:
       Command 'perl' not found. Is perl installed?
-      Command failed: "perl" "./Configure" "--prefix=C:/Users/ariad/Documents/GitHub/CLI-monitor/backend/target/debug/build/openssl-sys-747affa6903532cd/out/openssl-build/install" "--openssldir=SYS$MANAGER:[OPENSSL]" "no-shared" "no-module" "no-tests" "no-comp" "no-zlib" "no-zlib-dynamic" "--libdir=lib" "no-ssl3" "no-md2" "no-rc5" "no-weak-ssl-ciphers" "no-camellia" "no-idea" "no-seed" "no-capieng" "no-asm" "VC-WIN64A"
+      Command failed: "perl" "./Configure" "--prefix=C:/Users/ariad/Documents/GitHub/CLI-monitor/backend/target/debug/build/openssl-sys-747affa6903532cd/out/openssl-build/install" "--openssldir=SYS$MANAGER:[OPENSSL]" "no-shared" "no-module" "no-tests" "no-comp" "no-zlib" "no-zlib-dynamic" "--libdir=lib" "no-ssl3" "no-md2" "no-rc5" "no-weak-ssl-ciphers" "no-camellia" "no-idea" "no-seed" "no-capieng" "VC-WIN64A"
 
 
 
