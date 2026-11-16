@@ -512,7 +512,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "dotenv",
- "lib",
+ "num-bigint",
  "postgres",
  "semaphore-protocol",
  "tokio",
@@ -1883,12 +1883,6 @@ name = "konst_macro_rules"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a4933f3f57a8e9d9da04db23fb153356ecaf00cbd14aee46279c33dc80925c37"
-
-[[package]]
-name = "lib"
-version = "0.0.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "086431138d6ff370fc5559b62138aa5c986df3b59413f6d4e26b1183f47857d5"
 
 [[package]]
 name = "libc"

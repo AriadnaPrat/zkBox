@@ -1,23 +1,13 @@
+use axum::{Router, routing::get};
 use tokio::net::TcpListener;
-use axum::{Router, Json};
-use crate::handlers;
 
-struct ApiConfig {
-    app: Router,
+/// Builds the HTTP router. Identity/group/file routes will be added here.
+pub fn router() -> Router {
+    Router::new().route("/health", get(|| async { "ok" }))
 }
-impl ApiConfig {
 
-    pub async fn run() -> () {
-        
-        /*
-        let app = Router::new().route("/", test())
-                                .route("/foo", test())
-                                .route("/foo/bar", test());
-
-        // run our app with hyper, listening globally on port 3000
-        let listener = TcpListener::bind("127.0.0.1:3000").await.unwrap();
-
-        axum::serve(listener, app).await.unwrap();*/
-
-    }
+/// Serves the API on `addr` (e.g. "127.0.0.1:3000").
+pub async fn run(addr: &str) -> std::io::Result<()> {
+    let listener = TcpListener::bind(addr).await?;
+    axum::serve(listener, router()).await
 }
