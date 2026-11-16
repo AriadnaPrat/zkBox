@@ -15,7 +15,7 @@ mod tests {
     fn unique(prefix: &str) -> String {
         use std::time::{SystemTime, UNIX_EPOCH};
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        format!("{prefix}-{nanos}")
+        return format!("{prefix}-{nanos}");
     }
 
     fn db() -> Database {
