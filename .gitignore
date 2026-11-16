@@ -1,5 +1,5 @@
 # Artefactos de compilación de Cargo (en cualquier subcarpeta: backend/, frontend/)
-target/
+**/target/
 
 # Backups guardados por rustfmt
 **/*.rs.bk

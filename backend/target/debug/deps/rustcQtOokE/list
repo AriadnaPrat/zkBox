@@ -1,7 +1,0 @@
-{
-  global:
-    gw_calc_witness;
-
-  local:
-    *;
-};

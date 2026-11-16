@@ -1,9 +1,0 @@
-C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\deps\ark_ed_on_bn254-8e4f83e2bd9f4d1f.d: C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-ed-on-bn254-0.5.0\src\lib.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-ed-on-bn254-0.5.0\src\curves\mod.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-ed-on-bn254-0.5.0\src\fields\mod.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-ed-on-bn254-0.5.0\src\fields\fq.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-ed-on-bn254-0.5.0\src\fields\fr.rs
-
-C:\Users\ariad\Documents\GitHub\CLI-monitor\backend\target\debug\deps\libark_ed_on_bn254-8e4f83e2bd9f4d1f.rmeta: C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-ed-on-bn254-0.5.0\src\lib.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-ed-on-bn254-0.5.0\src\curves\mod.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-ed-on-bn254-0.5.0\src\fields\mod.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-ed-on-bn254-0.5.0\src\fields\fq.rs C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-ed-on-bn254-0.5.0\src\fields\fr.rs
-
-C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-ed-on-bn254-0.5.0\src\lib.rs:
-C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-ed-on-bn254-0.5.0\src\curves\mod.rs:
-C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-ed-on-bn254-0.5.0\src\fields\mod.rs:
-C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-ed-on-bn254-0.5.0\src\fields\fq.rs:
-C:\Users\ariad\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\ark-ed-on-bn254-0.5.0\src\fields\fr.rs:

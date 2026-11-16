@@ -1,9 +1,0 @@
-/mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/frontend/target/debug/deps/enum_ordinalize_derive-4fb262bca40bae07.d: /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/enum-ordinalize-derive-4.4.1/src/lib.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/enum-ordinalize-derive-4.4.1/src/int128.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/enum-ordinalize-derive-4.4.1/src/int_wrapper.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/enum-ordinalize-derive-4.4.1/src/panic.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/enum-ordinalize-derive-4.4.1/src/variant_type.rs
-
-/mnt/c/Users/ariad/Documents/GitHub/CLI-monitor/frontend/target/debug/deps/libenum_ordinalize_derive-4fb262bca40bae07.so: /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/enum-ordinalize-derive-4.4.1/src/lib.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/enum-ordinalize-derive-4.4.1/src/int128.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/enum-ordinalize-derive-4.4.1/src/int_wrapper.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/enum-ordinalize-derive-4.4.1/src/panic.rs /home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/enum-ordinalize-derive-4.4.1/src/variant_type.rs
-
-/home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/enum-ordinalize-derive-4.4.1/src/lib.rs:
-/home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/enum-ordinalize-derive-4.4.1/src/int128.rs:
-/home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/enum-ordinalize-derive-4.4.1/src/int_wrapper.rs:
-/home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/enum-ordinalize-derive-4.4.1/src/panic.rs:
-/home/ariadna/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/enum-ordinalize-derive-4.4.1/src/variant_type.rs:
