@@ -18,9 +18,9 @@ mod tests {
         return format!("{prefix}-{nanos}");
     }
 
-    fn db() -> Database {
-        let mut db = Database::new();
-        db.create_db().expect("Failed to create database tables");
+    async fn db() -> Database {
+        let mut db = Database::new().await.expect("Unable to connect to database");
+        db.create_db().await.expect("Failed to create database tables");
         db
     }
 
@@ -50,45 +50,45 @@ mod tests {
 
     // ---------- database ----------
 
-    #[test]
-    fn create_database() {
-        let mut db = Database::new();
-        assert!(db.create_db().is_ok());
+    #[tokio::test]
+    async fn create_database() {
+        let mut db = Database::new().await.expect("Unable to connect to database");
+        assert!(db.create_db().await.is_ok());
         // Idempotent
-        assert!(db.create_db().is_ok());
+        assert!(db.create_db().await.is_ok());
     }
 
-    #[test]
-    fn create_group_adds_owner_as_member() {
-        let mut db = db();
+    #[tokio::test]
+    async fn create_group_adds_owner_as_member() {
+        let mut db = db().await;
         let owner = commitment(&unique("owner"));
 
-        let id = group::create_group(&mut db, "Test Group", &owner).unwrap();
+        let id = group::create_group(&mut db, "Test Group", &owner).await.unwrap();
 
-        let row = db.get_group(id).unwrap().unwrap();
+        let row = db.get_group(id).await.unwrap().unwrap();
         assert_eq!(row.name, "Test Group");
         assert_eq!(row.owner_commitment, owner);
         assert!(row.merkle_root.is_some());
-        assert_eq!(db.get_members(id).unwrap(), vec![owner.clone()]);
+        assert_eq!(db.get_members(id).await.unwrap(), vec![owner.clone()]);
 
-        let mine = db.get_my_groups(&owner).unwrap();
+        let mine = db.get_my_groups(&owner).await.unwrap();
         assert_eq!(mine.len(), 1);
         assert_eq!(mine[0].id, id);
     }
 
-    #[test]
-    fn add_member_updates_root_and_matches_semaphore() {
-        let mut db = db();
+    #[tokio::test]
+    async fn add_member_updates_root_and_matches_semaphore() {
+        let mut db = db().await;
         let owner = commitment(&unique("owner"));
         let bob = commitment(&unique("bob"));
 
-        let id = group::create_group(&mut db, "G", &owner).unwrap();
-        let root_before = db.get_group(id).unwrap().unwrap().merkle_root.unwrap();
+        let id = group::create_group(&mut db, "G", &owner).await.unwrap();
+        let root_before = db.get_group(id).await.unwrap().unwrap().merkle_root.unwrap();
 
-        let root_after = group::add_member(&mut db, id, &owner, &bob).unwrap();
+        let root_after = group::add_member(&mut db, id, &owner, &bob).await.unwrap();
         assert_ne!(root_before, root_after);
-        assert_eq!(db.get_group(id).unwrap().unwrap().merkle_root.unwrap(), root_after);
-        assert_eq!(db.get_members(id).unwrap(), vec![owner.clone(), bob.clone()]);
+        assert_eq!(db.get_group(id).await.unwrap().unwrap().merkle_root.unwrap(), root_after);
+        assert_eq!(db.get_members(id).await.unwrap(), vec![owner.clone(), bob.clone()]);
 
         // Root stored in the DB equals the root Semaphore computes for the same leaves,
         // so a client rebuilding the tree will produce proofs against this root.
@@ -100,36 +100,36 @@ mod tests {
         assert_eq!(group::element_to_string(&expected.root().unwrap()), root_after);
     }
 
-    #[test]
-    fn files_survive_root_change() {
-        let mut db = db();
+    #[tokio::test]
+    async fn files_survive_root_change() {
+        let mut db = db().await;
         let owner = commitment(&unique("owner"));
-        let id = group::create_group(&mut db, "G", &owner).unwrap();
+        let id = group::create_group(&mut db, "G", &owner).await.unwrap();
 
-        db.insert_file("notes.txt", id).unwrap();
-        group::add_member(&mut db, id, &owner, &commitment(&unique("carol"))).unwrap();
+        db.insert_file("notes.txt", id).await.unwrap();
+        group::add_member(&mut db, id, &owner, &commitment(&unique("carol"))).await.unwrap();
 
-        assert_eq!(db.get_files_per_group(id).unwrap(), vec!["notes.txt".to_string()]);
+        assert_eq!(db.get_files_per_group(id).await.unwrap(), vec!["notes.txt".to_string()]);
     }
 
-    #[test]
-    fn only_owner_can_add_members() {
-        let mut db = db();
+    #[tokio::test]
+    async fn only_owner_can_add_members() {
+        let mut db = db().await;
         let owner = commitment(&unique("owner"));
         let intruder = commitment(&unique("intruder"));
-        let id = group::create_group(&mut db, "G", &owner).unwrap();
+        let id = group::create_group(&mut db, "G", &owner).await.unwrap();
 
-        let err = group::add_member(&mut db, id, &intruder, &intruder).unwrap_err();
+        let err = group::add_member(&mut db, id, &intruder, &intruder).await.unwrap_err();
         assert!(matches!(err, GroupError::NotOwner));
     }
 
-    #[test]
-    fn cannot_add_same_member_twice() {
-        let mut db = db();
+    #[tokio::test]
+    async fn cannot_add_same_member_twice() {
+        let mut db = db().await;
         let owner = commitment(&unique("owner"));
-        let id = group::create_group(&mut db, "G", &owner).unwrap();
+        let id = group::create_group(&mut db, "G", &owner).await.unwrap();
 
-        let err = group::add_member(&mut db, id, &owner, &owner).unwrap_err();
+        let err = group::add_member(&mut db, id, &owner, &owner).await.unwrap_err();
         assert!(matches!(err, GroupError::AlreadyMember));
     }
 }

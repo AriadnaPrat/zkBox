@@ -11,7 +11,7 @@ use crate::database::Database;
 
 #[derive(Debug)]
 pub enum GroupError {
-    Db(postgres::Error),
+    Db(tokio_postgres::Error),
     Semaphore(String),
     InvalidCommitment(String),
     NotFound(i32),
@@ -34,8 +34,8 @@ impl fmt::Display for GroupError {
 
 impl std::error::Error for GroupError {}
 
-impl From<postgres::Error> for GroupError {
-    fn from(e: postgres::Error) -> Self {
+impl From<tokio_postgres::Error> for GroupError {
+    fn from(e: tokio_postgres::Error) -> Self {
         GroupError::Db(e)
     }
 }
@@ -61,9 +61,9 @@ pub fn element_to_string(element: &Element) -> String {
 }
 
 /// Rebuilds the Semaphore group of `group_id` from the stored members.
-pub fn load_tree(db: &mut Database, group_id: i32) -> Result<SemaphoreGroup, GroupError> {
+pub async fn load_tree(db: &mut Database, group_id: i32) -> Result<SemaphoreGroup, GroupError> {
     let members = db
-        .get_members(group_id)?
+        .get_members(group_id).await?
         .iter()
         .map(|c| commitment_to_element(c))
         .collect::<Result<Vec<_>, _>>()?;
@@ -72,13 +72,13 @@ pub fn load_tree(db: &mut Database, group_id: i32) -> Result<SemaphoreGroup, Gro
 
 /// Creates a group owned by `owner_commitment`, with the owner as its first member.
 /// Returns the new group id.
-pub fn create_group(db: &mut Database, name: &str, owner_commitment: &str) -> Result<i32, GroupError> {
+pub async fn create_group(db: &mut Database, name: &str, owner_commitment: &str) -> Result<i32, GroupError> {
     // Validate before touching the database.
     commitment_to_element(owner_commitment)?;
 
-    db.insert_identity(owner_commitment)?;
-    let group_id = db.insert_group(name, owner_commitment)?;
-    add_member(db, group_id, owner_commitment, owner_commitment)?;
+    db.insert_identity(owner_commitment).await?;
+    let group_id = db.insert_group(name, owner_commitment).await?;
+    add_member(db, group_id, owner_commitment, owner_commitment).await?;
     Ok(group_id)
 }
 
@@ -87,19 +87,19 @@ pub fn create_group(db: &mut Database, name: &str, owner_commitment: &str) -> Re
 ///
 /// `caller_commitment` must already be authenticated by the API layer
 /// (e.g. by verifying a signature made with the owner's identity).
-pub fn add_member(
+pub async fn add_member(
     db: &mut Database,
     group_id: i32,
     caller_commitment: &str,
     member_commitment: &str,
 ) -> Result<String, GroupError> {
-    let group = db.get_group(group_id)?.ok_or(GroupError::NotFound(group_id))?;
+    let group = db.get_group(group_id).await?.ok_or(GroupError::NotFound(group_id))?;
     if group.owner_commitment != caller_commitment {
         return Err(GroupError::NotOwner);
     }
 
     let leaf = commitment_to_element(member_commitment)?;
-    let mut tree = load_tree(db, group_id)?;
+    let mut tree = load_tree(db, group_id).await?;
     if tree.index_of(leaf).is_some() {
         return Err(GroupError::AlreadyMember);
     }
@@ -111,6 +111,6 @@ pub fn add_member(
         .map(|r| element_to_string(&r))
         .ok_or_else(|| GroupError::Semaphore("empty tree after insert".into()))?;
 
-    db.insert_member(group_id, member_commitment, leaf_index, &root)?;
+    db.insert_member(group_id, member_commitment, leaf_index, &root).await?;
     Ok(root)
 }

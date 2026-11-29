@@ -1,22 +1,21 @@
-use axum::{Json};
-use serde::{Deserialize, Serialize};
-use crate::database::Database;
+use axum::{Json, extract::State, http::StatusCode};
+use common::{RegisterIdentityRequest, RegisterIdentityResponse};
 
-#[derive(Deserialize)]
-struct CommitmentRequest {
-    commitment: String,
-}
+use crate::api::{ApiError, AppState};
+use crate::group::commitment_to_element;
 
-#[derive(Serialize)]
-struct CommitmentResponse {
-    commitment: String,
-}
+/// `POST /identity`: registers an identity commitment. Idempotent.
+pub async fn register_identity(
+    State(state): State<AppState>,
+    Json(req): Json<RegisterIdentityRequest>,
+) -> Result<(StatusCode, Json<RegisterIdentityResponse>), ApiError> {
+    // Reject anything that is not a valid tree leaf before touching the DB.
+    commitment_to_element(&req.commitment)?;
 
-async fn set_commitment(
-    Json(req): Json<CommitmentRequest>,
-) -> Json<CommitmentResponse> {
+    state.db.lock().await.insert_identity(&req.commitment).await?;
 
-    Json(CommitmentResponse {
-        commitment: format!("commitment de {}", req.user),
-    })
+    Ok((
+        StatusCode::CREATED,
+        Json(RegisterIdentityResponse { commitment: req.commitment }),
+    ))
 }

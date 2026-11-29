@@ -1,4 +1,4 @@
-use postgres::{Client, NoTls};
+use tokio_postgres::{Client, Error, NoTls};
 use crate::env::Config;
 
 /// A group row as stored in the database.
@@ -17,7 +17,8 @@ pub struct Database {
 
 impl Database {
 
-    pub fn new() -> Self {
+    /// Connects to Postgres using the DB_* environment variables.
+    pub async fn new() -> Result<Self, Error> {
         let env_config = Config::from_env().expect("Failed to load environment variables");
         let connection_string = format!(
             "host={} port={} dbname={} user={} password={}",
@@ -27,15 +28,21 @@ impl Database {
             env_config.user,
             env_config.password
         );
-        let client = Client::connect(&connection_string, NoTls).expect("Unable database connection");
-        Database { client }
+        let (client, connection) = tokio_postgres::connect(&connection_string, NoTls).await?;
+        // The connection object drives the socket; it must run in its own task.
+        tokio::spawn(async move {
+            if let Err(e) = connection.await {
+                eprintln!("database connection error: {e}");
+            }
+        });
+        Ok(Database { client })
     }
 
-    pub fn create_db(&mut self) -> Result<(), postgres::Error> {
+    pub async fn create_db(&mut self) -> Result<(), Error> {
         // Concurrent `CREATE TABLE IF NOT EXISTS` can race in Postgres
         // (duplicate key in pg_class), so serialize schema creation with
         // a transaction-scoped advisory lock.
-        let mut tx = self.client.transaction()?;
+        let tx = self.client.transaction().await?;
         tx.batch_execute(
             "
             SELECT pg_advisory_xact_lock(7426001);
@@ -73,11 +80,11 @@ impl Database {
                 UNIQUE (group_id, file_name)
             );
             ",
-        )?;
-        tx.commit()
+        ).await?;
+        tx.commit().await
     }
 
-    pub fn drop_tables(&mut self) -> Result<(), postgres::Error> {
+    pub async fn drop_tables(&mut self) -> Result<(), Error> {
         self.client.batch_execute(
             "
             DROP TABLE IF EXISTS file;
@@ -85,31 +92,31 @@ impl Database {
             DROP TABLE IF EXISTS group_;
             DROP TABLE IF EXISTS identity;
             ",
-        )
+        ).await
     }
 
-    pub fn insert_identity(&mut self, commitment: &str) -> Result<(), postgres::Error> {
+    pub async fn insert_identity(&mut self, commitment: &str) -> Result<(), Error> {
         self.client.execute(
             "INSERT INTO identity (commitment) VALUES ($1) ON CONFLICT (commitment) DO NOTHING",
             &[&commitment],
-        )?;
+        ).await?;
         Ok(())
     }
 
     /// Creates an empty group and returns its id.
-    pub fn insert_group(&mut self, name: &str, owner_commitment: &str) -> Result<i32, postgres::Error> {
+    pub async fn insert_group(&mut self, name: &str, owner_commitment: &str) -> Result<i32, Error> {
         let row = self.client.query_one(
             "INSERT INTO group_ (name, owner_commitment) VALUES ($1, $2) RETURNING id",
             &[&name, &owner_commitment],
-        )?;
+        ).await?;
         Ok(row.get(0))
     }
 
-    pub fn get_group(&mut self, group_id: i32) -> Result<Option<GroupRow>, postgres::Error> {
+    pub async fn get_group(&mut self, group_id: i32) -> Result<Option<GroupRow>, Error> {
         let row = self.client.query_opt(
             "SELECT id, name, merkle_root, owner_commitment FROM group_ WHERE id = $1",
             &[&group_id],
-        )?;
+        ).await?;
         Ok(row.map(|r| GroupRow {
             id: r.get(0),
             name: r.get(1),
@@ -119,11 +126,11 @@ impl Database {
     }
 
     /// Groups owned by the given identity.
-    pub fn get_my_groups(&mut self, owner_commitment: &str) -> Result<Vec<GroupRow>, postgres::Error> {
+    pub async fn get_my_groups(&mut self, owner_commitment: &str) -> Result<Vec<GroupRow>, Error> {
         let rows = self.client.query(
             "SELECT id, name, merkle_root, owner_commitment FROM group_ WHERE owner_commitment = $1 ORDER BY id",
             &[&owner_commitment],
-        )?;
+        ).await?;
         Ok(rows
             .into_iter()
             .map(|r| GroupRow {
@@ -136,47 +143,47 @@ impl Database {
     }
 
     /// Members (identity commitments) of a group, ordered by leaf index.
-    pub fn get_members(&mut self, group_id: i32) -> Result<Vec<String>, postgres::Error> {
+    pub async fn get_members(&mut self, group_id: i32) -> Result<Vec<String>, Error> {
         let rows = self.client.query(
             "SELECT commitment FROM group_member WHERE group_id = $1 ORDER BY leaf_index",
             &[&group_id],
-        )?;
+        ).await?;
         Ok(rows.into_iter().map(|r| r.get(0)).collect())
     }
 
     /// Appends a member at `leaf_index` and stores the new Merkle root, atomically.
-    pub fn insert_member(
+    pub async fn insert_member(
         &mut self,
         group_id: i32,
         commitment: &str,
         leaf_index: i32,
         new_root: &str,
-    ) -> Result<(), postgres::Error> {
-        let mut tx = self.client.transaction()?;
+    ) -> Result<(), Error> {
+        let tx = self.client.transaction().await?;
         tx.execute(
             "INSERT INTO group_member (group_id, commitment, leaf_index) VALUES ($1, $2, $3)",
             &[&group_id, &commitment, &leaf_index],
-        )?;
+        ).await?;
         tx.execute(
             "UPDATE group_ SET merkle_root = $1 WHERE id = $2",
             &[&new_root, &group_id],
-        )?;
-        tx.commit()
+        ).await?;
+        tx.commit().await
     }
 
-    pub fn insert_file(&mut self, file_name: &str, group_id: i32) -> Result<(), postgres::Error> {
+    pub async fn insert_file(&mut self, file_name: &str, group_id: i32) -> Result<(), Error> {
         self.client.execute(
             "INSERT INTO file (file_name, group_id) VALUES ($1, $2) ON CONFLICT (group_id, file_name) DO NOTHING",
             &[&file_name, &group_id],
-        )?;
+        ).await?;
         Ok(())
     }
 
-    pub fn get_files_per_group(&mut self, group_id: i32) -> Result<Vec<String>, postgres::Error> {
+    pub async fn get_files_per_group(&mut self, group_id: i32) -> Result<Vec<String>, Error> {
         let rows = self.client.query(
             "SELECT file_name FROM file WHERE group_id = $1 ORDER BY file_name",
             &[&group_id],
-        )?;
+        ).await?;
         Ok(rows.into_iter().map(|r| r.get(0)).collect())
     }
 }
