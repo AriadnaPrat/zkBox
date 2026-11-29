@@ -1072,7 +1072,7 @@ dependencies = [
  "io",
  "k256 0.14.0",
  "keyring",
- "rand 0.8.8",
+ "rand 0.10.4",
  "ratatui",
  "secp256k1",
  "semaphore-protocol",
