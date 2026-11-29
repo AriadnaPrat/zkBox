@@ -3,12 +3,13 @@ use semaphore::group::{Element, Group};
 use semaphore::identity::Identity;
 use crate::env::Config;
 use keyring::Entry;
+use common::Commitment;
 use semaphore::utils::to_element;
 
 #[derive(Debug)]
 pub struct IdentityUser {
     identity_item: Identity,
-    commitment: [u8; 32],
+    commitment: Commitment,
 }
 
 impl IdentityUser {
@@ -23,8 +24,9 @@ impl IdentityUser {
         let entry = Entry::new(service, user).unwrap();
         let mut secret = String::new();
 
-        if let Ok(_) = entry.get_password() {
-            
+        if let Ok(stored) = entry.get_password() {
+            // Reuse the secret already stored for this user
+            secret = stored;
         } else {
 
             // Otherwise, generate a random secret key with a high entropy (256 bits) using the OsRng
@@ -47,7 +49,7 @@ impl IdentityUser {
         }
     }
 
-    pub fn get_commitment(&self) -> &[u8; 32] {
+    pub fn get_commitment(&self) -> &Commitment {
         &self.commitment
     }
 

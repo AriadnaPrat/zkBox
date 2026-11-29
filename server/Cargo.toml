@@ -1,9 +1,12 @@
 [package]
-name = "backend"
-version = "0.1.0"
-edition = "2024"
+name = "server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
 
 [dependencies]
+common = { path = "../common" }
 dotenv = "0.15.0"
 postgres = "0.19.14"
 semaphore-protocol = "0.1"

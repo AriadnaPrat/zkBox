@@ -1,12 +1,17 @@
 [package]
-name = "frontend"
-version = "0.1.0"
+name = "cli"
 description = "A basic CLI-monitor"
-authors = ["ariadna"]
-license = "MIT"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "zkbox"
+path = "src/main.rs"
 
 [dependencies]
+common = { path = "../common" }
 anyhow = "1.0.102"
 color-eyre = "0.6.3"
 crossterm = "0.29.0"
@@ -22,10 +27,3 @@ secp256k1 = "0.31.1"
 semaphore-protocol = "0.1.0"
 serde = "1.0.229"
 sysinfo = "0.39.3"
-
-[profile.release]
-codegen-units = 1
-lto = true
-opt-level = "s"
-strip = true
-

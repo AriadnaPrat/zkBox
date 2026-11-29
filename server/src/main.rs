@@ -1,5 +1,5 @@
 
-use backend::database::Database;
+use server::database::Database;
 
 fn main() {
 

@@ -1,4 +1,4 @@
-# Artefactos de compilación de Cargo (en cualquier subcarpeta: backend/, frontend/)
+# Artefactos de compilación de Cargo (raíz del workspace)
 **/target/
 
 # Backups guardados por rustfmt

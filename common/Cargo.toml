@@ -1,0 +1,9 @@
+[package]
+name = "common"
+description = "Tipos compartidos entre el cli y el server de zkBox"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
