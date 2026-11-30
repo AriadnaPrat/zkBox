@@ -1,7 +1,7 @@
-# Levanta la base de datos y el servidor de zkBox.
-#   docker compose up -d db        -> solo PostgreSQL (para desarrollar con cargo run)
-#   docker compose up -d --build   -> PostgreSQL + servidor
-# Las variables DB_* se leen del archivo .env de la raíz.
+# Starts the zkBox database and server.
+#   docker compose up -d db        -> PostgreSQL only (to develop with cargo run)
+#   docker compose up -d --build   -> PostgreSQL + server
+# DB_* variables are read from the .env file at the root.
 
 services:
   db:
@@ -32,15 +32,19 @@ services:
       db:
         condition: service_healthy
     environment:
-      # Dentro de la red de Docker la base de datos se llama "db" y usa el 5432
+      # Inside the Docker network the database is called "db" and uses port 5432
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
       DB_PASSWORD: ${DB_PASSWORD}
       DB_NAME: ${DB_NAME}
       API_ADDR: 0.0.0.0:3000
+      FILES_DIR: /data/files
+    volumes:
+      - zkbox-files:/data/files
     ports:
       - "3000:3000"
 
 volumes:
   zkbox-db-data:
+  zkbox-files:

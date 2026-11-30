@@ -17,11 +17,29 @@ pub enum GroupError {
     NotFound(i32),
     NotOwner,
     AlreadyMember,
+    /// The Semaphore proof is malformed, doesn't match the request or doesn't verify.
+    InvalidProof(String),
+    /// The proof's nullifier was already used (replayed proof).
+    ProofReused,
+    InvalidFileName(String),
+    FileNotFound(String),
+    Io(std::io::Error),
+}
+
+impl From<std::io::Error> for GroupError {
+    fn from(e: std::io::Error) -> Self {
+        GroupError::Io(e)
+    }
 }
 
 impl fmt::Display for GroupError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            GroupError::InvalidProof(e) => write!(f, "invalid proof: {e}"),
+            GroupError::ProofReused => write!(f, "this proof was already used"),
+            GroupError::InvalidFileName(n) => write!(f, "invalid file name: {n}"),
+            GroupError::FileNotFound(n) => write!(f, "file not found: {n}"),
+            GroupError::Io(e) => write!(f, "io error: {e}"),
             GroupError::Db(e) => write!(f, "database error: {e}"),
             GroupError::Semaphore(e) => write!(f, "semaphore error: {e}"),
             GroupError::InvalidCommitment(c) => write!(f, "invalid commitment: {c}"),

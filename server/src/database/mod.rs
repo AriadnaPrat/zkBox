@@ -79,6 +79,12 @@ impl Database {
                 group_id INTEGER NOT NULL REFERENCES group_(id) ON DELETE CASCADE,
                 UNIQUE (group_id, file_name)
             );
+
+            -- Nullifiers of every Semaphore proof already accepted.
+            -- A proof can only be used once, so a captured proof can't be replayed.
+            CREATE TABLE IF NOT EXISTS used_nullifier (
+                nullifier TEXT PRIMARY KEY
+            );
             ",
         ).await?;
         tx.commit().await
@@ -87,6 +93,7 @@ impl Database {
     pub async fn drop_tables(&mut self) -> Result<(), Error> {
         self.client.batch_execute(
             "
+            DROP TABLE IF EXISTS used_nullifier;
             DROP TABLE IF EXISTS file;
             DROP TABLE IF EXISTS group_member;
             DROP TABLE IF EXISTS group_;
@@ -140,6 +147,34 @@ impl Database {
                 owner_commitment: r.get(3),
             })
             .collect())
+    }
+
+    /// Groups the given identity is a member of (including the ones it owns).
+    pub async fn get_groups_with_member(&mut self, commitment: &str) -> Result<Vec<GroupRow>, Error> {
+        let rows = self.client.query(
+            "SELECT g.id, g.name, g.merkle_root, g.owner_commitment
+             FROM group_ g JOIN group_member m ON m.group_id = g.id
+             WHERE m.commitment = $1 ORDER BY g.id",
+            &[&commitment],
+        ).await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| GroupRow {
+                id: r.get(0),
+                name: r.get(1),
+                merkle_root: r.get(2),
+                owner_commitment: r.get(3),
+            })
+            .collect())
+    }
+
+    /// Marks a proof nullifier as used. Returns `false` if it was already used.
+    pub async fn use_nullifier(&mut self, nullifier: &str) -> Result<bool, Error> {
+        let inserted = self.client.execute(
+            "INSERT INTO used_nullifier (nullifier) VALUES ($1) ON CONFLICT DO NOTHING",
+            &[&nullifier],
+        ).await?;
+        Ok(inserted == 1)
     }
 
     /// Members (identity commitments) of a group, ordered by leaf index.

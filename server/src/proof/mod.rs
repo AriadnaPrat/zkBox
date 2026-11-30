@@ -1,0 +1,59 @@
+//! Verification of the Semaphore proofs that authorize every write/read.
+//!
+//! A proof shows "I know the secret of one of the leaves of the tree with root
+//! R" without revealing which leaf. The server checks that:
+//!
+//! 1. R is the root it expects (the group's current root, or the owner's
+//!    commitment for owner-only actions: a one-leaf tree's root is the leaf).
+//! 2. The proof's `message` is the digest of exactly this action
+//!    (see `common::*_message`), so it can't be reused for another one.
+//! 3. The Groth16 proof verifies.
+//! 4. Its nullifier hasn't been used before (no replays).
+
+use semaphore::proof::{Proof, SemaphoreProof};
+use semaphore::utils::to_big_uint;
+use semaphore::{MAX_TREE_DEPTH, MIN_TREE_DEPTH};
+
+use crate::group::GroupError;
+
+/// Verifies `proof_json` against `expected_root` and `expected_message` and
+/// returns its nullifier. The caller must then burn it with
+/// `Database::use_nullifier` (done outside so the DB lock isn't held while
+/// verifying). Runs on a blocking thread: verification is CPU-heavy and the first call
+/// downloads the circuit's zkey (blocking HTTP). Any panic inside the library
+/// (it `unwrap`s on malformed input) becomes an `InvalidProof` error.
+pub async fn verify_only(
+    proof_json: &str,
+    expected_root: &str,
+    expected_message: &str,
+) -> Result<String, GroupError> {
+    let json = proof_json.to_owned();
+    let root = expected_root.to_owned();
+    let message = expected_message.to_owned();
+
+    tokio::task::spawn_blocking(move || check(&json, &root, &message))
+        .await
+        .map_err(|_| GroupError::InvalidProof("malformed proof".into()))?
+}
+
+fn check(json: &str, expected_root: &str, expected_message: &str) -> Result<String, GroupError> {
+    let proof = SemaphoreProof::import(json).map_err(|e| GroupError::InvalidProof(e.to_string()))?;
+
+    if !(MIN_TREE_DEPTH..=MAX_TREE_DEPTH).contains(&proof.merkle_tree_depth) {
+        return Err(GroupError::InvalidProof("bad tree depth".into()));
+    }
+    if proof.merkle_tree_root.to_string() != expected_root {
+        return Err(GroupError::InvalidProof("proof is for another Merkle root".into()));
+    }
+    if expected_message.len() > 32
+        || proof.message.to_string() != to_big_uint(&expected_message.to_string()).to_string()
+    {
+        return Err(GroupError::InvalidProof("proof is for another action".into()));
+    }
+
+    let nullifier = proof.nullifier.to_string();
+    if !Proof::verify_proof(proof) {
+        return Err(GroupError::InvalidProof("verification failed".into()));
+    }
+    Ok(nullifier)
+}

@@ -8,7 +8,7 @@ edition = "2024"
 license = "MIT"
 authors = ["ariadna"]
 
-# Los perfiles solo tienen efecto en la raíz del workspace
+# Profiles only take effect at the workspace root
 [profile.release]
 codegen-units = 1
 lto = true

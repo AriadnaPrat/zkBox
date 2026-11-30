@@ -1,5 +1,9 @@
-use cli::tui::{App};
+use cli::tui::App;
 use std::io;
+
 fn main() -> io::Result<()> {
-    ratatui::run(|terminal| App::default().run(terminal))
+    // Load the identity and connect before taking over the terminal,
+    // so keychain prompts or errors are visible.
+    let mut app = App::new();
+    ratatui::run(|terminal| app.run(terminal))
 }

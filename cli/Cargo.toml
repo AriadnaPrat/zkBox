@@ -1,6 +1,6 @@
 [package]
 name = "cli"
-description = "A basic CLI-monitor"
+description = "zkBox terminal client"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,18 +12,17 @@ path = "src/main.rs"
 
 [dependencies]
 common = { path = "../common" }
-anyhow = "1.0.102"
-color-eyre = "0.6.3"
+anyhow = "1.0.105"
 crossterm = "0.29.0"
 dirs = "7.0.0"
 dotenv = "0.15.0"
 hex = "0.4.3"
-io = "0.0.2"
-k256 = "0.14.0"
 keyring = "4.1.1"
 rand = "0.10"
 ratatui = "0.30.0"
-secp256k1 = "0.33.1"
-semaphore-protocol = "0.1.0"
+semaphore-protocol = { version = "0.1.0", features = ["serde"] }
 serde = "1.0.229"
-sysinfo = "0.40.4"
+base64 = "0.23.1"
+num-bigint = "0.5.1"
+reqwest = { version = "0.13.5", features = ["blocking", "json"] }
+gag = "1"

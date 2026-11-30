@@ -1,10 +1,10 @@
-# Se construye desde la raíz del workspace:
+# Built from the workspace root:
 #   docker build -f server/Dockerfile .
 
 # ---------- build ----------
 FROM rust:1-bookworm AS builder
-# protoc y libclang: los necesita semaphore-protocol (circom-witnesscalc, bindgen).
-# perl y make (para compilar OpenSSL) ya vienen en la imagen.
+# protoc and libclang are needed by semaphore-protocol (circom-witnesscalc, bindgen).
+# perl and make (to build OpenSSL) already come with the image.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends protobuf-compiler libclang-dev \
  && rm -rf /var/lib/apt/lists/*

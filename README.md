@@ -36,84 +36,141 @@ flowchart TD
 ```
 
 
-## Estructura del proyecto
+## Project structure
 
 ```
 zkBox/
-├── cli/                 # Aplicación de terminal (TUI con ratatui) → binario `zkbox`
-├── server/              # API HTTP (axum) + PostgreSQL
-├── common/              # Tipos compartidos entre cli y server (peticiones/respuestas JSON)
+├── cli/                 # Terminal app (ratatui TUI) → `zkbox` binary
+├── server/              # HTTP API (axum) + PostgreSQL
+├── common/              # Types shared by cli and server (JSON requests/responses)
 ├── docker-compose.yml   # PostgreSQL + server
-└── .env.example         # Plantilla de variables de entorno
+└── .env.example         # Environment variables template
 ```
 
-## Guía de ejecución
+## Getting started
 
-### Requisitos
+### Requirements
 
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (abierto mientras lo uses)
-- [Rust](https://rustup.rs/) para compilar y ejecutar el CLI y los tests
-- Para compilar fuera de Docker, `semaphore-protocol` necesita además **Perl**, **protoc** y **libclang**.
-  En Linux/WSL: `sudo apt install build-essential perl protobuf-compiler libclang-dev`
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (keep it open while you use it)
+- [Rust](https://rustup.rs/) to build and run the CLI, the server and the tests
+- `semaphore-protocol` also needs **Perl**, **protoc** and **libclang** to compile.
+  On Linux/WSL: `sudo apt install build-essential perl protobuf-compiler libclang-dev`
 
-### 1. Configurar las variables de entorno
+### 1. Set up the environment variables
 
 ```bash
 cp .env.example .env
 ```
 
-Los valores por defecto (`postgres` / `postgres`, base de datos `zkbox`) sirven para desarrollo local.
-Docker crea la base de datos con esos valores la primera vez que se arranca.
+Fill in the values (for local development, e.g. user `postgres`, password `postgres`, database `zkbox`).
+Docker creates the database with those values the first time it starts.
 
-### 2. Arrancar la base de datos (Docker) y el servidor (cargo)
+### 2. Start the database (Docker) and the server (cargo)
 
 ```bash
 docker compose up -d db
 cargo run -p server
 ```
 
-Comprueba que funciona:
+Check that it works:
 
 ```bash
 curl http://localhost:3000/health          # → ok
 ```
 
-El servidor escucha en `http://127.0.0.1:3000`. Para cambiar la dirección: `API_ADDR=0.0.0.0:8080 cargo run -p server`.
+The server listens on `http://127.0.0.1:3000`. To change the address: `API_ADDR=0.0.0.0:8080 cargo run -p server`.
+Uploaded files are stored in `data/files/<group_id>/` (change it with `FILES_DIR`).
 
-### 3. Ejecutar el CLI
+> The server needs internet access the first time it verifies a proof: it downloads the
+> Semaphore circuit *zkey* (a few MB) and caches it in the temp directory.
+
+### 3. Run the CLI
 
 ```bash
 cargo run -p cli
 ```
 
-El CLI no necesita `.env`: genera tu identidad la primera vez y la guarda en el almacén de
-credenciales del sistema (Credential Manager en Windows, Keychain en macOS, Secret Service en Linux).
+The CLI doesn't need a `.env`: it generates your identity the first time and stores it in the
+system credential store (Credential Manager on Windows, Keychain on macOS, Secret Service on Linux).
+If there's no credential store available (e.g. on WSL), it stores it in `~/.config/zkbox/<user>.secret`.
+To connect to another server: `ZKBOX_SERVER=http://other-machine:3000 cargo run -p cli`.
+
+To simulate two people on the same machine, change the `user` variable
+(each value gets its own identity):
+
+```bash
+user=alice cargo run -p cli
+user=bob   cargo run -p cli
+```
+
+### Usage
+
+| Screen     | Keys |
+|------------|------|
+| Home       | `1` my groups · `2` joined groups · `3` create group · `q` quit |
+| Group list | `↑↓` move · `Enter` open · `r` refresh · `Esc` back |
+| Group      | `↑↓` select file · `d` download · `u` upload · `a` add member (owner only) · `r` refresh · `Esc` back |
+
+To join a group, give the owner the *commitment* shown on your home screen; they add you with `a`.
+Downloads are saved to `Downloads/zkbox/<group_id>/`.
+
+### How the ZK proofs are used
+
+Each group is a Semaphore Merkle tree whose leaves are its members' *commitments*.
+
+- **Upload / download:** the CLI generates a proof that it knows the secret of *one* of the tree's
+  leaves, without revealing which. The server learns that a member did it, but not who.
+- **Create group / add member:** the owner makes the same kind of proof over a one-leaf tree
+  (their own commitment), which proves they own it without ever sending their private key.
+- Each proof's `message` is a digest of the exact action (group, file and content),
+  so a proof can't be reused for a different action.
+- The server stores the *nullifier* of every accepted proof, so a captured proof can't be replayed.
 
 ### Tests
 
-Los tests del servidor necesitan la base de datos levantada:
+The server tests need the database running:
 
 ```bash
 docker compose up -d db
 cargo test --workspace
 ```
 
-### API
-
-| Método | Ruta        | Cuerpo                       | Respuesta                                |
-|--------|-------------|------------------------------|------------------------------------------|
-| GET    | `/health`   | —                            | `ok`                                     |
-| POST   | `/identity` | `{"commitment": "<decimal>"}`| `201` `{"commitment": "..."}` · `400` si el commitment no es válido |
-
-### Comandos útiles de Docker
+The end-to-end test (real ZK proofs, attacks included) also needs the server:
 
 ```bash
-docker compose ps                 # ver qué está corriendo
-docker compose logs -f server     # ver los logs del servidor
-docker compose down               # parar todo (los datos se conservan)
-docker compose down -v            # parar y BORRAR la base de datos
-docker exec -it zkbox-db psql -U postgres -d zkbox   # abrir una consola SQL
+cargo run -p server                                   # in another terminal
+cargo test -p cli --test e2e -- --ignored --nocapture
 ```
 
-> Si el puerto 5432 ya está ocupado (por ejemplo, por un PostgreSQL instalado en tu máquina),
-> cambia `DB_PORT` en `.env` o para ese PostgreSQL.
+### API
+
+Commitments and roots are decimal strings. `proof` is the JSON from `SemaphoreProof::export()`.
+Errors return `{"error": "..."}`.
+
+| Method | Path | Body | Response |
+|--------|------|------|----------|
+| GET  | `/health` | — | `ok` |
+| POST | `/identity` | `{"commitment"}` | `201` · `400` if the commitment is invalid |
+| POST | `/groups` | `{"name", "owner_commitment", "proof"}` (owner proof) | `201` group |
+| GET  | `/groups?owner=<c>` / `?member=<c>` | — | list of groups |
+| GET  | `/groups/{id}` | — | `{"id", "name", "merkle_root", "owner_commitment", "members"}` |
+| POST | `/groups/{id}/members` | `{"commitment", "proof"}` (owner proof) | updated group |
+| GET  | `/groups/{id}/files` | — | `["name", ...]` |
+| POST | `/groups/{id}/files` | `{"name", "content" (base64), "proof"}` (member proof) | `201` |
+| POST | `/groups/{id}/files/download` | `{"name", "proof"}` (member proof) | `{"name", "content" (base64)}` |
+
+Error codes: `401` invalid proof · `403` not the owner · `404` not found ·
+`409` proof already used or duplicate member.
+
+### Useful Docker commands
+
+```bash
+docker compose ps                 # see what's running
+docker compose logs -f db         # database logs
+docker compose down               # stop everything (data is kept)
+docker compose down -v            # stop and DELETE the database
+docker exec -it zkbox-db psql -U postgres -d zkbox   # open a SQL console
+```
+
+> If port 5432 is already taken (e.g. by a PostgreSQL installed on your machine),
+> change `DB_PORT` in `.env` or stop that PostgreSQL.

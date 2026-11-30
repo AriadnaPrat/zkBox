@@ -10,7 +10,9 @@ common = { path = "../common" }
 dotenv = "0.15.0"
 tokio-postgres = "0.7"
 serde = { version = "1", features = ["derive"] }
-semaphore-protocol = "0.1"
+semaphore-protocol = { version = "0.1", features = ["serde"] }
 num-bigint = "0.5"
 tokio = { version = "1.53.1", features = ["full"] }
 axum = "0.8.9"
+base64 = "0.22"
+serde_json = "1"

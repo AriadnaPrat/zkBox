@@ -1,22 +1,25 @@
-# Artefactos de compilación de Cargo (raíz del workspace)
+# Cargo build artifacts (workspace root)
 **/target/
 
-# Backups guardados por rustfmt
+# Backups written by rustfmt
 **/*.rs.bk
 
-# Archivos de caché de MSVC
+# MSVC cache files
 *.pdb
 
-# Variables de entorno / secretos locales
+# Environment variables / local secrets
 .env
 .env.*
 !.env.example
 
-# Archivos de configuración de editores/IDEs
+# Editor / IDE settings
 .idea/
 .vscode/
 *.iml
 
-# Archivos del sistema operativo
+# OS files
 .DS_Store
 Thumbs.db
+
+# Files uploaded to the dev server (FILES_DIR)
+data/
