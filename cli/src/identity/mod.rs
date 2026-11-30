@@ -1,4 +1,3 @@
-use rand::RngCore;
 use semaphore::group::{Element, Group};
 use semaphore::identity::Identity;
 use crate::env::Config;
@@ -30,8 +29,7 @@ impl IdentityUser {
         } else {
 
             // Otherwise, generate a random secret key with a high entropy (256 bits) using the OsRng
-            let mut bytes = [0u8; 32];
-            rand::thread_rng().try_fill_bytes(&mut bytes);
+            let bytes: [u8; 32] = rand::random();
 
             secret = hex::encode(bytes);
 

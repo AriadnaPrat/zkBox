@@ -10,6 +10,7 @@
 # Variables de entorno / secretos locales
 .env
 .env.*
+!.env.example
 
 # Archivos de configuración de editores/IDEs
 .idea/
