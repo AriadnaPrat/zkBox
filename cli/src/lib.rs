@@ -2,7 +2,6 @@
 //! authenticating every action with Semaphore zero-knowledge proofs.
 
 pub mod api;
-pub mod env;
 pub mod file;
 pub mod identity;
 pub mod tui;

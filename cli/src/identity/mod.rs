@@ -1,6 +1,5 @@
 use std::path::PathBuf;
 
-use crate::env::Config;
 use keyring::Entry;
 use semaphore::identity::Identity;
 
@@ -20,9 +19,16 @@ pub struct IdentityUser {
 impl IdentityUser {
     /// Loads the stored identity, or creates and stores a new one.
     pub fn new() -> Self {
-        let conf = Config::from_env().expect("Failed to load environment variables");
-        let entry = Entry::new(&conf.service, &conf.user).ok();
-        let fallback = fallback_path(&conf.user);
+        // Keychain entry name. `user` defaults to the OS user, so each account
+        // gets its own identity; override it (e.g. `user=alice`) to simulate
+        // several people on one machine.
+        let service = std::env::var("service").unwrap_or_else(|_| "zkbox".to_string());
+        let user = std::env::var("user")
+            .or_else(|_| std::env::var("USERNAME"))
+            .or_else(|_| std::env::var("USER"))
+            .unwrap_or_else(|_| "default".to_string());
+        let entry = Entry::new(&service, &user).ok();
+        let fallback = fallback_path(&user);
 
         let stored = entry
             .as_ref()

@@ -15,7 +15,6 @@ common = { path = "../common" }
 anyhow = "1.0.105"
 crossterm = "0.29.0"
 dirs = "7.0.0"
-dotenv = "0.15.0"
 hex = "0.4.3"
 keyring = "4.1.1"
 rand = "0.10"
