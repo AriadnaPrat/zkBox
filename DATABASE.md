@@ -61,7 +61,7 @@ To browse the data with a GUI, [pgAdmin](https://www.pgadmin.org/download/) or
 | `used_nullifier` | Nullifiers of every accepted proof, so none can be used twice. |
 | `zkbox_schema` | Version of the schema. The server upgrades older databases on start. |
 
-The schema is defined in [server/src/database.rs](server/src/database.rs).
+The schema is defined in [server/migrations/](server/migrations/), one file per version; the server runs the ones a database is missing when it starts.
 
 ## Starting from scratch
 

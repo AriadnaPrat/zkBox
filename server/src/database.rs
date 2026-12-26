@@ -10,7 +10,8 @@ use std::fmt;
 use std::future::Future;
 
 use deadpool_postgres::{Manager, ManagerConfig, Pool, PoolError, RecyclingMethod};
-use tokio_postgres::NoTls;
+use tokio_postgres::types::ToSql;
+use tokio_postgres::{NoTls, Row};
 
 use crate::config::DbConfig;
 
@@ -92,15 +93,19 @@ impl From<PoolError> for DbError {
 
 pub type DbResult<T> = Result<T, DbError>;
 
-/// Bump this whenever `create_db` changes, so existing databases get upgraded.
-/// 1: identities, groups, members, files, nullifiers, public keys.
-/// 2: key epochs (`group_key`), file sizes.
-/// 3: file versions and write tokens.
-pub const SCHEMA_VERSION: i32 = 3;
+/// The schema, one file per version, applied in order. Add a file to change
+/// it; never edit one that has shipped (databases already ran it).
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/001_initial.sql"),
+    include_str!("../migrations/002_key_epochs.sql"),
+    include_str!("../migrations/003_file_versions.sql"),
+];
+
+type Params<'a> = &'a [&'a (dyn ToSql + Sync)];
 
 const GROUP_COLUMNS: &str = "id, name, merkle_root, owner_commitment, key_epoch";
 
-fn group_row(r: &tokio_postgres::Row) -> GroupRow {
+fn group_row(r: &Row) -> GroupRow {
     GroupRow {
         id: r.get(0),
         name: r.get(1),
@@ -112,7 +117,7 @@ fn group_row(r: &tokio_postgres::Row) -> GroupRow {
 
 const FILE_COLUMNS: &str = "file_name, size, key_epoch, version";
 
-fn file_row(r: &tokio_postgres::Row) -> FileRow {
+fn file_row(r: &Row) -> FileRow {
     FileRow {
         name: r.get(0),
         size: r.get(1),
@@ -157,156 +162,78 @@ impl Database {
         Ok(self.pool.get().await?)
     }
 
-    /// Creates or upgrades the tables. Does nothing if the schema is already
-    /// at [`SCHEMA_VERSION`], so it takes no table locks on a running database.
+    // One-statement helpers: take a connection, run, map the rows.
+
+    async fn rows<T>(&self, sql: &str, params: Params<'_>, map: fn(&Row) -> T) -> DbResult<Vec<T>> {
+        let rows = self.client().await?.query(sql, params).await?;
+        Ok(rows.iter().map(map).collect())
+    }
+
+    async fn row<T>(
+        &self,
+        sql: &str,
+        params: Params<'_>,
+        map: fn(&Row) -> T,
+    ) -> DbResult<Option<T>> {
+        let row = self.client().await?.query_opt(sql, params).await?;
+        Ok(row.as_ref().map(map))
+    }
+
+    /// Returns the number of rows changed.
+    async fn exec(&self, sql: &str, params: Params<'_>) -> DbResult<u64> {
+        Ok(self.client().await?.execute(sql, params).await?)
+    }
+
+    /// Creates or upgrades the tables, running the [`MIGRATIONS`] the
+    /// database hasn't run yet. Does nothing if it is up to date, so it takes
+    /// no table locks on a running database.
     pub async fn create_db(&self) -> DbResult<()> {
         let mut client = self.client().await?;
         // Concurrent `CREATE TABLE IF NOT EXISTS` can race in Postgres
-        // (duplicate key in pg_class), so serialize schema creation with
-        // a transaction-scoped advisory lock.
+        // (duplicate key in pg_class), so serialize schema changes with a
+        // transaction-scoped advisory lock.
         let tx = client.transaction().await?;
         tx.batch_execute(
             "SELECT pg_advisory_xact_lock(7426001);
              CREATE TABLE IF NOT EXISTS zkbox_schema (version INTEGER NOT NULL);",
         )
         .await?;
-        let version: i32 = tx
+        let done: i32 = tx
             .query_one("SELECT COALESCE(MAX(version), 0) FROM zkbox_schema", &[])
             .await?
             .get(0);
-        if version >= SCHEMA_VERSION {
-            tx.commit().await?;
-            return Ok(());
+        for (i, sql) in MIGRATIONS.iter().enumerate().skip(done as usize) {
+            tx.batch_execute(sql).await?;
+            let version = i as i32 + 1;
+            tx.execute("DELETE FROM zkbox_schema", &[]).await?;
+            tx.execute(
+                "INSERT INTO zkbox_schema (version) VALUES ($1)",
+                &[&version],
+            )
+            .await?;
         }
-        tx.batch_execute(
-            "
-
-            -- Identities registered in the CLI. Only the Semaphore identity
-            -- commitment is stored; the private key never leaves the user's machine.
-            CREATE TABLE IF NOT EXISTS identity (
-                id SERIAL PRIMARY KEY,
-                commitment TEXT NOT NULL UNIQUE
-            );
-
-            -- Groups are identified by a stable id. The Merkle root changes
-            -- every time a member is added or removed, so it is NOT used as a key.
-            CREATE TABLE IF NOT EXISTS group_ (
-                id SERIAL PRIMARY KEY,
-                name TEXT NOT NULL,
-                merkle_root TEXT,
-                owner_commitment TEXT NOT NULL REFERENCES identity(commitment)
-            );
-
-            -- Leaves of each group's Merkle tree, in order (0, 1, 2...).
-            -- Needed to rebuild the tree and generate membership proofs.
-            CREATE TABLE IF NOT EXISTS group_member (
-                group_id INTEGER NOT NULL REFERENCES group_(id) ON DELETE CASCADE,
-                commitment TEXT NOT NULL,
-                leaf_index INTEGER NOT NULL,
-                PRIMARY KEY (group_id, commitment),
-                UNIQUE (group_id, leaf_index)
-            );
-
-            CREATE TABLE IF NOT EXISTS file (
-                id SERIAL PRIMARY KEY,
-                file_name TEXT NOT NULL,
-                group_id INTEGER NOT NULL REFERENCES group_(id) ON DELETE CASCADE,
-                UNIQUE (group_id, file_name)
-            );
-
-            -- Nullifiers of every Semaphore proof already accepted.
-            -- A proof can only be used once, so a captured proof can't be replayed.
-            CREATE TABLE IF NOT EXISTS used_nullifier (
-                nullifier TEXT PRIMARY KEY
-            );
-
-            -- Public key of each identity (its Poseidon hash is the commitment).
-            -- Owners use it to encrypt the group key for new members.
-            ALTER TABLE identity ADD COLUMN IF NOT EXISTS public_key_x TEXT;
-            ALTER TABLE identity ADD COLUMN IF NOT EXISTS public_key_y TEXT;
-
-            -- Older versions kept a single key per member here; see group_key.
-            ALTER TABLE group_member ADD COLUMN IF NOT EXISTS wrapped_key TEXT;
-
-            -- Epoch of the group's current key: +1 every time a member is removed.
-            ALTER TABLE group_ ADD COLUMN IF NOT EXISTS key_epoch INTEGER NOT NULL DEFAULT 0;
-
-            -- Each group key (one per epoch) encrypted for each member.
-            -- The server can't read them.
-            CREATE TABLE IF NOT EXISTS group_key (
-                group_id INTEGER NOT NULL REFERENCES group_(id) ON DELETE CASCADE,
-                commitment TEXT NOT NULL,
-                epoch INTEGER NOT NULL,
-                wrapped_key TEXT NOT NULL,
-                PRIMARY KEY (group_id, commitment, epoch)
-            );
-            INSERT INTO group_key (group_id, commitment, epoch, wrapped_key)
-                SELECT group_id, commitment, 0, wrapped_key FROM group_member
-                WHERE wrapped_key IS NOT NULL
-                ON CONFLICT DO NOTHING;
-
-            -- Size (for the group quota) and key epoch of each file.
-            ALTER TABLE file ADD COLUMN IF NOT EXISTS size BIGINT NOT NULL DEFAULT 0;
-            ALTER TABLE file ADD COLUMN IF NOT EXISTS key_epoch INTEGER NOT NULL DEFAULT 0;
-
-            -- Version of each file (+1 on every replace; 0 = before versions)
-            -- and the hash of the write token needed to replace or delete it
-            -- (NULL for files from before tokens: any member may replace those).
-            ALTER TABLE file ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 0;
-            ALTER TABLE file ADD COLUMN IF NOT EXISTS write_token_hash TEXT;
-            ",
-        )
-        .await?;
-        tx.execute("DELETE FROM zkbox_schema", &[]).await?;
-        tx.execute(
-            "INSERT INTO zkbox_schema (version) VALUES ($1)",
-            &[&SCHEMA_VERSION],
-        )
-        .await?;
         tx.commit().await?;
         Ok(())
     }
 
-    pub async fn drop_tables(&self) -> DbResult<()> {
-        self.client()
-            .await?
-            .batch_execute(
-                "
-            DROP TABLE IF EXISTS used_nullifier;
-            DROP TABLE IF EXISTS file;
-            DROP TABLE IF EXISTS group_key;
-            DROP TABLE IF EXISTS group_member;
-            DROP TABLE IF EXISTS group_;
-            DROP TABLE IF EXISTS identity;
-            DROP TABLE IF EXISTS zkbox_schema;
-            ",
-            )
-            .await?;
-        Ok(())
-    }
-
     pub async fn insert_identity(&self, commitment: &str) -> DbResult<()> {
-        self.client()
-            .await?
-            .execute(
-                "INSERT INTO identity (commitment) VALUES ($1) ON CONFLICT (commitment) DO NOTHING",
-                &[&commitment],
-            )
-            .await?;
+        self.exec(
+            "INSERT INTO identity (commitment) VALUES ($1) ON CONFLICT (commitment) DO NOTHING",
+            &[&commitment],
+        )
+        .await?;
         Ok(())
     }
 
     /// Registers an identity with its public key (replacing any previous key).
     pub async fn set_public_key(&self, commitment: &str, x: &str, y: &str) -> DbResult<()> {
-        self.client()
-            .await?
-            .execute(
-                "INSERT INTO identity (commitment, public_key_x, public_key_y) VALUES ($1, $2, $3)
-                 ON CONFLICT (commitment) DO UPDATE
-                 SET public_key_x = EXCLUDED.public_key_x, public_key_y = EXCLUDED.public_key_y",
-                &[&commitment, &x, &y],
-            )
-            .await?;
+        self.exec(
+            "INSERT INTO identity (commitment, public_key_x, public_key_y) VALUES ($1, $2, $3)
+             ON CONFLICT (commitment) DO UPDATE
+             SET public_key_x = EXCLUDED.public_key_x, public_key_y = EXCLUDED.public_key_y",
+            &[&commitment, &x, &y],
+        )
+        .await?;
         Ok(())
     }
 
@@ -315,19 +242,12 @@ impl Database {
         &self,
         commitment: &str,
     ) -> DbResult<Option<Option<(String, String)>>> {
-        let row = self
-            .client()
-            .await?
-            .query_opt(
-                "SELECT public_key_x, public_key_y FROM identity WHERE commitment = $1",
-                &[&commitment],
-            )
-            .await?;
-        Ok(row.map(|r| {
-            let x: Option<String> = r.get(0);
-            let y: Option<String> = r.get(1);
-            x.zip(y)
-        }))
+        self.row(
+            "SELECT public_key_x, public_key_y FROM identity WHERE commitment = $1",
+            &[&commitment],
+            |r| r.get::<_, Option<String>>(0).zip(r.get(1)),
+        )
+        .await
     }
 
     /// The group keys encrypted for `commitment`, as `(epoch, wrapped key)`.
@@ -336,16 +256,13 @@ impl Database {
         group_id: i32,
         commitment: &str,
     ) -> DbResult<Vec<(i32, String)>> {
-        let rows = self
-            .client()
-            .await?
-            .query(
-                "SELECT epoch, wrapped_key FROM group_key
-                 WHERE group_id = $1 AND commitment = $2 ORDER BY epoch",
-                &[&group_id, &commitment],
-            )
-            .await?;
-        Ok(rows.iter().map(|r| (r.get(0), r.get(1))).collect())
+        self.rows(
+            "SELECT epoch, wrapped_key FROM group_key
+             WHERE group_id = $1 AND commitment = $2 ORDER BY epoch",
+            &[&group_id, &commitment],
+            |r| (r.get(0), r.get(1)),
+        )
+        .await
     }
 
     /// Creates an empty group and returns its id.
@@ -362,53 +279,33 @@ impl Database {
     }
 
     pub async fn get_group(&self, group_id: i32) -> DbResult<Option<GroupRow>> {
-        let row = self
-            .client()
-            .await?
-            .query_opt(
-                &format!("SELECT {GROUP_COLUMNS} FROM group_ WHERE id = $1"),
-                &[&group_id],
-            )
-            .await?;
-        Ok(row.as_ref().map(group_row))
+        let sql = format!("SELECT {GROUP_COLUMNS} FROM group_ WHERE id = $1");
+        self.row(&sql, &[&group_id], group_row).await
     }
 
     /// Groups owned by the given identity.
     pub async fn get_my_groups(&self, owner_commitment: &str) -> DbResult<Vec<GroupRow>> {
-        let rows = self
-            .client()
-            .await?
-            .query(
-                &format!(
-                    "SELECT {GROUP_COLUMNS} FROM group_ WHERE owner_commitment = $1 ORDER BY id"
-                ),
-                &[&owner_commitment],
-            )
-            .await?;
-        Ok(rows.iter().map(group_row).collect())
+        let sql =
+            format!("SELECT {GROUP_COLUMNS} FROM group_ WHERE owner_commitment = $1 ORDER BY id");
+        self.rows(&sql, &[&owner_commitment], group_row).await
     }
 
     /// Groups the given identity is a member of (including the ones it owns).
     pub async fn get_groups_with_member(&self, commitment: &str) -> DbResult<Vec<GroupRow>> {
-        let rows = self
-            .client()
-            .await?
-            .query(
-                "SELECT g.id, g.name, g.merkle_root, g.owner_commitment, g.key_epoch
-                 FROM group_ g JOIN group_member m ON m.group_id = g.id
-                 WHERE m.commitment = $1 ORDER BY g.id",
-                &[&commitment],
-            )
-            .await?;
-        Ok(rows.iter().map(group_row).collect())
+        self.rows(
+            "SELECT g.id, g.name, g.merkle_root, g.owner_commitment, g.key_epoch
+             FROM group_ g JOIN group_member m ON m.group_id = g.id
+             WHERE m.commitment = $1 ORDER BY g.id",
+            &[&commitment],
+            group_row,
+        )
+        .await
     }
 
     /// Marks a proof nullifier as used. Returns `false` if it was already used.
     pub async fn use_nullifier(&self, nullifier: &str) -> DbResult<bool> {
         let inserted = self
-            .client()
-            .await?
-            .execute(
+            .exec(
                 "INSERT INTO used_nullifier (nullifier) VALUES ($1) ON CONFLICT DO NOTHING",
                 &[&nullifier],
             )
@@ -418,16 +315,49 @@ impl Database {
 
     /// Members (identity commitments) of a group, ordered by leaf index.
     pub async fn get_members(&self, group_id: i32) -> DbResult<Vec<String>> {
-        let rows = self
-            .client()
-            .await?
-            .query(
-                "SELECT commitment FROM group_member WHERE group_id = $1 ORDER BY leaf_index",
+        self.rows(
+            "SELECT commitment FROM group_member WHERE group_id = $1 ORDER BY leaf_index",
+            &[&group_id],
+            |r| r.get(0),
+        )
+        .await
+    }
+
+    /// Number of members of a group.
+    pub async fn member_count(&self, group_id: i32) -> DbResult<usize> {
+        let count = self
+            .row(
+                "SELECT COUNT(*) FROM group_member WHERE group_id = $1",
                 &[&group_id],
+                |r| r.get::<_, i64>(0),
             )
             .await?;
-        Ok(rows.into_iter().map(|r| r.get(0)).collect())
+        Ok(count.unwrap_or(0) as usize)
     }
+
+    pub async fn get_file(&self, group_id: i32, file_name: &str) -> DbResult<Option<FileRow>> {
+        let sql = format!("SELECT {FILE_COLUMNS} FROM file WHERE group_id = $1 AND file_name = $2");
+        self.row(&sql, &[&group_id, &file_name], file_row).await
+    }
+
+    pub async fn get_files_per_group(&self, group_id: i32) -> DbResult<Vec<FileRow>> {
+        let sql = format!("SELECT {FILE_COLUMNS} FROM file WHERE group_id = $1 ORDER BY file_name");
+        self.rows(&sql, &[&group_id], file_row).await
+    }
+
+    /// Bytes used by a group's files.
+    pub async fn group_usage(&self, group_id: i32) -> DbResult<i64> {
+        let used = self
+            .row(
+                "SELECT COALESCE(SUM(size), 0)::BIGINT FROM file WHERE group_id = $1",
+                &[&group_id],
+                |r| r.get(0),
+            )
+            .await?;
+        Ok(used.unwrap_or(0))
+    }
+
+    // Changes that need a transaction.
 
     /// Appends a member at `leaf_index`, stores its keys and the new Merkle
     /// root, atomically. `expected_root` is the root the tree had when
@@ -529,19 +459,6 @@ impl Database {
         Ok(())
     }
 
-    /// Number of members of a group.
-    pub async fn member_count(&self, group_id: i32) -> DbResult<usize> {
-        let row = self
-            .client()
-            .await?
-            .query_one(
-                "SELECT COUNT(*) FROM group_member WHERE group_id = $1",
-                &[&group_id],
-            )
-            .await?;
-        Ok(row.get::<_, i64>(0) as usize)
-    }
-
     /// Adds a file, or replaces one, all in one transaction with the group's
     /// row locked, so concurrent uploads can't get past the quota or skip a
     /// version:
@@ -636,18 +553,6 @@ impl Database {
         Ok(())
     }
 
-    pub async fn get_file(&self, group_id: i32, file_name: &str) -> DbResult<Option<FileRow>> {
-        let row = self
-            .client()
-            .await?
-            .query_opt(
-                &format!("SELECT {FILE_COLUMNS} FROM file WHERE group_id = $1 AND file_name = $2"),
-                &[&group_id, &file_name],
-            )
-            .await?;
-        Ok(row.as_ref().map(file_row))
-    }
-
     /// Deletes a file. With `write_token`, it must be the file's (files from
     /// before tokens accept any); without it, the caller must already have
     /// proved to be the group owner. Returns `false` if there was no such file.
@@ -682,31 +587,6 @@ impl Database {
         .await?;
         tx.commit().await?;
         Ok(true)
-    }
-
-    pub async fn get_files_per_group(&self, group_id: i32) -> DbResult<Vec<FileRow>> {
-        let rows = self
-            .client()
-            .await?
-            .query(
-                &format!("SELECT {FILE_COLUMNS} FROM file WHERE group_id = $1 ORDER BY file_name"),
-                &[&group_id],
-            )
-            .await?;
-        Ok(rows.iter().map(file_row).collect())
-    }
-
-    /// Bytes used by a group's files.
-    pub async fn group_usage(&self, group_id: i32) -> DbResult<i64> {
-        let row = self
-            .client()
-            .await?
-            .query_one(
-                "SELECT COALESCE(SUM(size), 0)::BIGINT FROM file WHERE group_id = $1",
-                &[&group_id],
-            )
-            .await?;
-        Ok(row.get(0))
     }
 }
 

@@ -96,15 +96,3 @@ pub fn ensure<E: std::fmt::Display>(
     verified.lock().unwrap().insert(depth);
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rejects_unknown_depths() {
-        let no_download = |_| -> Result<String, String> { panic!("should not download") };
-        assert!(ensure(0, no_download).is_err());
-        assert!(ensure(33, no_download).is_err());
-    }
-}

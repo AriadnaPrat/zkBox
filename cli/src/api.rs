@@ -5,6 +5,7 @@ use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use common::*;
 use reqwest::StatusCode;
 use reqwest::blocking::{Client, Response};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 pub struct Api {
@@ -64,7 +65,7 @@ impl Api {
         if resp.status() == StatusCode::NOT_FOUND {
             return Ok(None);
         }
-        Ok(Some(json(resp)?))
+        Ok(Some(check(resp)?.json()?))
     }
 
     pub fn register_identity(
@@ -78,8 +79,7 @@ impl Api {
             public_key,
             proof,
         };
-        check(self.http.post(self.url("/identity")).json(&req).send()?)?;
-        Ok(())
+        self.send("/identity", &req)
     }
 
     pub fn create_group(
@@ -95,7 +95,7 @@ impl Api {
             wrapped_key,
             proof,
         };
-        json(self.http.post(self.url("/groups")).json(&req).send()?)
+        self.post("/groups", &req)
     }
 
     pub fn query_groups(&self, commitment: &str, proof: String) -> Result<Vec<GroupInfo>> {
@@ -103,12 +103,7 @@ impl Api {
             commitment: commitment.into(),
             proof,
         };
-        json(
-            self.http
-                .post(self.url("/groups/query"))
-                .json(&req)
-                .send()?,
-        )
+        self.post("/groups/query", &req)
     }
 
     pub fn add_member(
@@ -123,12 +118,7 @@ impl Api {
             wrapped_keys,
             proof,
         };
-        json(
-            self.http
-                .post(self.url(&format!("/groups/{id}/members")))
-                .json(&req)
-                .send()?,
-        )
+        self.post(&format!("/groups/{id}/members"), &req)
     }
 
     pub fn remove_member(
@@ -145,33 +135,19 @@ impl Api {
             wrapped_keys,
             proof,
         };
-        json(
-            self.http
-                .post(self.url(&format!("/groups/{id}/members/remove")))
-                .json(&req)
-                .send()?,
-        )
+        self.post(&format!("/groups/{id}/members/remove"), &req)
     }
 
     pub fn list_files(&self, id: i32, proof: String) -> Result<Vec<FileEntry>> {
-        let req = ListFilesRequest { proof };
-        json(
-            self.http
-                .post(self.url(&format!("/groups/{id}/files/list")))
-                .json(&req)
-                .send()?,
+        self.post(
+            &format!("/groups/{id}/files/list"),
+            &ListFilesRequest { proof },
         )
     }
 
     /// The content in `req` must already be encrypted.
     pub fn upload(&self, id: i32, req: &UploadFileRequest) -> Result<()> {
-        check(
-            self.http
-                .post(self.url(&format!("/groups/{id}/files")))
-                .json(req)
-                .send()?,
-        )?;
-        Ok(())
+        self.send(&format!("/groups/{id}/files"), req)
     }
 
     /// Returns the file with its content still encrypted (and base64-decoded).
@@ -180,12 +156,7 @@ impl Api {
             name: name.into(),
             proof,
         };
-        let file: FileContent = json(
-            self.http
-                .post(self.url(&format!("/groups/{id}/files/download")))
-                .json(&req)
-                .send()?,
-        )?;
+        let file: FileContent = self.post(&format!("/groups/{id}/files/download"), &req)?;
         let blob = BASE64.decode(&file.content)?;
         Ok((file, blob))
     }
@@ -203,12 +174,17 @@ impl Api {
             write_token,
             proof,
         };
-        check(
-            self.http
-                .post(self.url(&format!("/groups/{id}/files/delete")))
-                .json(&req)
-                .send()?,
-        )?;
+        self.send(&format!("/groups/{id}/files/delete"), &req)
+    }
+
+    /// POSTs `body` as JSON and parses the JSON answer.
+    fn post<T: DeserializeOwned>(&self, path: &str, body: &impl Serialize) -> Result<T> {
+        Ok(check(self.http.post(self.url(path)).json(body).send()?)?.json()?)
+    }
+
+    /// POSTs `body` as JSON, for endpoints that answer with no body.
+    fn send(&self, path: &str, body: &impl Serialize) -> Result<()> {
+        check(self.http.post(self.url(path)).json(body).send()?)?;
         Ok(())
     }
 
@@ -228,8 +204,4 @@ fn check(resp: Response) -> Result<Response> {
         .map(|e| e.error)
         .unwrap_or_else(|_| status.to_string());
     Err(anyhow!("server ({}): {msg}", status.as_u16()))
-}
-
-fn json<T: DeserializeOwned>(resp: Response) -> Result<T> {
-    Ok(check(resp)?.json()?)
 }
