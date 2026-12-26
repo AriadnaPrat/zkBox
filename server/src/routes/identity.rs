@@ -5,14 +5,15 @@ use axum::{
 };
 use common::{IdentityInfo, PublicKey, RegisterIdentityRequest};
 
-use crate::api::{ApiError, AppState};
-use crate::group::{GroupError, commitment_to_element};
+use crate::api::AppState;
+use crate::error::AppError;
+use crate::group::commitment_to_element;
 use crate::proof;
 
 /// Public keys are coordinates of a Baby Jubjub point: decimal, < 2^254.
-fn check_coordinate(c: &str) -> Result<(), GroupError> {
+fn check_coordinate(c: &str) -> Result<(), AppError> {
     if c.is_empty() || c.len() > 80 || !c.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(GroupError::BadRequest(format!(
+        return Err(AppError::BadRequest(format!(
             "bad public key coordinate: {c}"
         )));
     }
@@ -25,19 +26,16 @@ fn check_coordinate(c: &str) -> Result<(), GroupError> {
 pub async fn register_identity(
     State(state): State<AppState>,
     Json(req): Json<RegisterIdentityRequest>,
-) -> Result<(StatusCode, Json<IdentityInfo>), ApiError> {
+) -> Result<(StatusCode, Json<IdentityInfo>), AppError> {
     // Reject anything that is not a valid tree leaf before touching the DB.
     commitment_to_element(&req.commitment)?;
     check_coordinate(&req.public_key.x)?;
     check_coordinate(&req.public_key.y)?;
 
     let message = common::register_identity_message(&req.commitment, &req.public_key);
-    let nullifier = proof::verify_only(&req.proof, &req.commitment, &message).await?;
+    proof::verify_and_burn(&state.db, &req.proof, &req.commitment, &message).await?;
 
     let db = &state.db;
-    if !db.use_nullifier(&nullifier).await? {
-        return Err(GroupError::ProofReused.into());
-    }
     db.set_public_key(&req.commitment, &req.public_key.x, &req.public_key.y)
         .await?;
 
@@ -55,13 +53,13 @@ pub async fn register_identity(
 pub async fn get_identity(
     State(state): State<AppState>,
     Path(commitment): Path<String>,
-) -> Result<Json<IdentityInfo>, ApiError> {
+) -> Result<Json<IdentityInfo>, AppError> {
     commitment_to_element(&commitment)?;
     let key = state
         .db
         .get_public_key(&commitment)
         .await?
-        .ok_or_else(|| GroupError::UnknownIdentity(commitment.clone()))?;
+        .ok_or_else(|| AppError::UnknownIdentity(commitment.clone()))?;
     Ok(Json(IdentityInfo {
         commitment,
         public_key: key.map(|(x, y)| PublicKey { x, y }),

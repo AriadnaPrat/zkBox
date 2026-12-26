@@ -178,7 +178,7 @@ dependencies = [
  "fnv",
  "hashbrown 0.15.5",
  "itertools 0.13.0",
- "num-bigint 0.4.8",
+ "num-bigint",
  "num-integer",
  "num-traits",
  "rayon",
@@ -208,7 +208,7 @@ dependencies = [
  "ark-serialize 0.3.0",
  "ark-std 0.3.0",
  "derivative",
- "num-bigint 0.4.8",
+ "num-bigint",
  "num-traits",
  "paste",
  "rustc_version 0.3.3",
@@ -228,7 +228,7 @@ dependencies = [
  "derivative",
  "digest 0.10.7",
  "itertools 0.10.5",
- "num-bigint 0.4.8",
+ "num-bigint",
  "num-traits",
  "paste",
  "rustc_version 0.4.1",
@@ -249,7 +249,7 @@ dependencies = [
  "digest 0.10.7",
  "educe",
  "itertools 0.13.0",
- "num-bigint 0.4.8",
+ "num-bigint",
  "num-traits",
  "paste",
  "rayon",
@@ -292,7 +292,7 @@ version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "db2fd794a08ccb318058009eefdf15bcaaaaf6f8161eb3345f907222bac38b20"
 dependencies = [
- "num-bigint 0.4.8",
+ "num-bigint",
  "num-traits",
  "quote",
  "syn 1.0.109",
@@ -304,7 +304,7 @@ version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7abe79b0e4288889c4574159ab790824d0033b9fdcb2a112a3182fac2e514565"
 dependencies = [
- "num-bigint 0.4.8",
+ "num-bigint",
  "num-traits",
  "proc-macro2",
  "quote",
@@ -317,7 +317,7 @@ version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09be120733ee33f7693ceaa202ca41accd5653b779563608f1234f78ae07c4b3"
 dependencies = [
- "num-bigint 0.4.8",
+ "num-bigint",
  "num-traits",
  "proc-macro2",
  "quote",
@@ -367,7 +367,7 @@ dependencies = [
  "ark-relations",
  "ark-std 0.5.0",
  "educe",
- "num-bigint 0.4.8",
+ "num-bigint",
  "num-integer",
  "num-traits",
  "tracing",
@@ -403,7 +403,7 @@ checksum = "adb7b85a02b83d2f22f89bd5cac66c9c89474240cb6207cb1efc16d098e822a5"
 dependencies = [
  "ark-std 0.4.0",
  "digest 0.10.7",
- "num-bigint 0.4.8",
+ "num-bigint",
 ]
 
 [[package]]
@@ -416,7 +416,7 @@ dependencies = [
  "ark-std 0.5.0",
  "arrayvec",
  "digest 0.10.7",
- "num-bigint 0.4.8",
+ "num-bigint",
  "rayon",
 ]
 
@@ -1021,7 +1021,7 @@ dependencies = [
  "circom-witnesscalc",
  "hex-literal",
  "num",
- "num-bigint 0.4.8",
+ "num-bigint",
  "num-traits",
  "once_cell",
  "rand 0.8.8",
@@ -1048,7 +1048,7 @@ dependencies = [
  "indicatif",
  "libc",
  "memmap2",
- "num-bigint 0.4.8",
+ "num-bigint",
  "num-traits",
  "prost",
  "prost-build",
@@ -1089,7 +1089,6 @@ dependencies = [
  "gag",
  "hex",
  "keyring",
- "num-bigint 0.4.8",
  "rand 0.10.4",
  "ratatui",
  "reqwest",
@@ -1109,6 +1108,7 @@ name = "common"
 version = "0.1.0"
 dependencies = [
  "hex",
+ "num-bigint",
  "serde",
  "sha2 0.10.9",
 ]
@@ -2751,7 +2751,7 @@ checksum = "39e3d87542063daaccbfecd78b60f988079b6ec4e089249658b9455075c78d42"
 dependencies = [
  "ark-bn254",
  "ark-ff 0.5.0",
- "num-bigint 0.4.8",
+ "num-bigint",
  "thiserror 1.0.69",
 ]
 
@@ -2968,7 +2968,7 @@ version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35bd024e8b2ff75562e5f34e7f4905839deb4b22955ef5e73d2fea1b9813cb23"
 dependencies = [
- "num-bigint 0.4.8",
+ "num-bigint",
  "num-complex",
  "num-integer",
  "num-iter",
@@ -2986,16 +2986,6 @@ dependencies = [
  "num-traits",
  "rand 0.8.8",
  "serde",
-]
-
-[[package]]
-name = "num-bigint"
-version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "93e7820bc0a80a0238e650327316f929ba18d5be054b647490a3a6a339f3e7c0"
-dependencies = [
- "num-integer",
- "num-traits",
 ]
 
 [[package]]
@@ -3049,7 +3039,7 @@ version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f83d14da390562dca69fc84082e73e548e1ad308d24accdedd2720017cb37824"
 dependencies = [
- "num-bigint 0.4.8",
+ "num-bigint",
  "num-integer",
  "num-traits",
 ]
@@ -4098,7 +4088,7 @@ dependencies = [
  "bytes",
  "fastrlp 0.3.1",
  "fastrlp 0.4.0",
- "num-bigint 0.4.8",
+ "num-bigint",
  "num-integer",
  "num-traits",
  "parity-scale-codec",
@@ -4127,7 +4117,7 @@ checksum = "b59361683f7b6b3b0d343fc77e797ee5a267b8a470b9531ed9911aeed160dea0"
 dependencies = [
  "cc",
  "fnv",
- "num-bigint 0.4.8",
+ "num-bigint",
  "num-traits",
  "paste",
  "walkdir",
@@ -4340,7 +4330,7 @@ dependencies = [
  "circom-prover",
  "ethers-core",
  "light-poseidon",
- "num-bigint 0.4.8",
+ "num-bigint",
  "num-traits",
  "openssl",
  "reqwest",
@@ -4461,7 +4451,6 @@ dependencies = [
  "common",
  "deadpool-postgres",
  "dotenv",
- "num-bigint 0.5.1",
  "rustls",
  "semaphore-protocol",
  "serde",
@@ -5755,7 +5744,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b0cc7b8298349526318f3ac7f13283f747c28eeb1e6690ed6560cbdd46fb81c3"
 dependencies = [
  "anyhow",
- "num-bigint 0.4.8",
+ "num-bigint",
  "num-traits",
  "paste",
  "serde_json",

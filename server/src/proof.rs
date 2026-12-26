@@ -14,21 +14,38 @@ use semaphore::proof::{Proof, SemaphoreProof};
 use semaphore::utils::to_big_uint;
 use semaphore::{MAX_TREE_DEPTH, MIN_TREE_DEPTH};
 
-use crate::group::GroupError;
+use crate::database::Database;
+use crate::error::AppError;
 
-/// Verifies `proof_json` against `expected_root` and `expected_message` and
-/// returns its nullifier. The caller must then burn it with
-/// `Database::use_nullifier` (done outside so the DB lock isn't held while
-/// verifying). Runs on a blocking thread: verification is CPU-heavy and the first call
-/// downloads the circuit's zkey (blocking HTTP). Any panic inside the library
-/// (it `unwrap`s on malformed input) becomes an `InvalidProof` error.
-pub async fn verify_only(
+/// Checks a proof for this action and burns its nullifier, so it can never be
+/// accepted again. The only way handlers check proofs: verifying without
+/// burning would let a captured proof be replayed.
+pub async fn verify_and_burn(
+    db: &Database,
     proof_json: &str,
     expected_root: &str,
     expected_message: &str,
-) -> Result<String, GroupError> {
+) -> Result<(), AppError> {
+    let nullifier = verify(proof_json, expected_root, expected_message).await?;
+    if db.use_nullifier(&nullifier).await? {
+        Ok(())
+    } else {
+        Err(AppError::ProofReused)
+    }
+}
+
+/// Verifies `proof_json` against `expected_root` and `expected_message` and
+/// returns its nullifier. Runs on a blocking thread: verification is
+/// CPU-heavy and the first call downloads the circuit's zkey (blocking HTTP).
+/// Any panic inside the library (it `unwrap`s on malformed input) becomes an
+/// `InvalidProof` error.
+async fn verify(
+    proof_json: &str,
+    expected_root: &str,
+    expected_message: &str,
+) -> Result<String, AppError> {
     if proof_json.len() > 16 * 1024 {
-        return Err(GroupError::InvalidProof("proof too large".into()));
+        return Err(AppError::InvalidProof("proof too large".into()));
     }
     let json = proof_json.to_owned();
     let root = expected_root.to_owned();
@@ -36,37 +53,34 @@ pub async fn verify_only(
 
     tokio::task::spawn_blocking(move || check(&json, &root, &message))
         .await
-        .map_err(|_| GroupError::InvalidProof("malformed proof".into()))?
+        .map_err(|_| AppError::InvalidProof("malformed proof".into()))?
 }
 
-fn check(json: &str, expected_root: &str, expected_message: &str) -> Result<String, GroupError> {
-    let proof =
-        SemaphoreProof::import(json).map_err(|e| GroupError::InvalidProof(e.to_string()))?;
+fn check(json: &str, expected_root: &str, expected_message: &str) -> Result<String, AppError> {
+    let proof = SemaphoreProof::import(json).map_err(|e| AppError::InvalidProof(e.to_string()))?;
 
     if !(MIN_TREE_DEPTH..=MAX_TREE_DEPTH).contains(&proof.merkle_tree_depth) {
-        return Err(GroupError::InvalidProof("bad tree depth".into()));
+        return Err(AppError::InvalidProof("bad tree depth".into()));
     }
     if proof.merkle_tree_root.to_string() != expected_root {
-        return Err(GroupError::InvalidProof(
+        return Err(AppError::InvalidProof(
             "proof is for another Merkle root".into(),
         ));
     }
     if expected_message.len() > 32
         || proof.message.to_string() != to_big_uint(&expected_message.to_string()).to_string()
     {
-        return Err(GroupError::InvalidProof(
-            "proof is for another action".into(),
-        ));
+        return Err(AppError::InvalidProof("proof is for another action".into()));
     }
 
     // Never verify against a zkey that doesn't match its pinned hash:
     // a forged key would make forged proofs pass.
     common::zkey::ensure(proof.merkle_tree_depth, semaphore::utils::download_zkey)
-        .map_err(GroupError::Semaphore)?;
+        .map_err(AppError::Semaphore)?;
 
     let nullifier = proof.nullifier.to_string();
     if !Proof::verify_proof(proof) {
-        return Err(GroupError::InvalidProof("verification failed".into()));
+        return Err(AppError::InvalidProof("verification failed".into()));
     }
     Ok(nullifier)
 }

@@ -7,13 +7,13 @@ and how it works.
 
 | Module | What it does |
 |--------|--------------|
-| [`identity`](src/identity/mod.rs) | Loads or creates your Semaphore identity and keeps its secret in the system credential store. |
-| [`zk`](src/zk/mod.rs) | Generates the proofs: membership (anonymous, over a group's tree) and identity (one-leaf tree). |
-| [`crypto`](src/crypto/mod.rs) | Group keys, Diffie-Hellman key wrapping on Baby Jubjub, and file encryption. |
-| [`api`](src/api/mod.rs) | HTTP client for the server, with optional custom CA for HTTPS. |
-| [`session`](src/session/mod.rs) | Every user action (create group, add / remove member, upload, download, delete...) with its proofs and encryption. |
+| [`identity`](src/identity.rs) | Loads or creates your Semaphore identity and keeps its secret in the system credential store. |
+| [`zk`](src/zk.rs) | Generates the proofs: membership (anonymous, over a group's tree) and identity (one-leaf tree). |
+| [`crypto`](src/crypto.rs) | Group keys, Diffie-Hellman key wrapping on Baby Jubjub, and file encryption. |
+| [`api`](src/api.rs) | HTTP client for the server, with optional custom CA for HTTPS. |
+| [`session`](src/session.rs) | Every user action (create group, add / remove member, upload, download, delete...) with its proofs and encryption. |
 | [`tui`](src/tui/mod.rs) | The terminal interface ([ratatui](https://ratatui.rs)). |
-| [`file`](src/file/mod.rs) | Reading local files to upload and saving downloads. |
+| [`file`](src/file.rs) | Reading local files to upload and saving downloads. |
 
 The end-to-end test, [tests/e2e.rs](tests/e2e.rs), runs the whole flow against a real server,
 including the attacks that must fail.

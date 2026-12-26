@@ -10,8 +10,7 @@
 //! (a few MB, cached in the temp dir), so it can take a while.
 
 use anyhow::{Context, Result, anyhow, bail};
-use num_bigint::BigUint;
-use semaphore::group::{ELEMENT_SIZE, Element, Group};
+use semaphore::group::{Element, Group};
 use semaphore::proof::{GroupOrMerkleProof, Proof};
 
 use crate::identity::IdentityUser;
@@ -60,14 +59,6 @@ fn prove(user: &IdentityUser, leaves: &[Element], message: &str) -> Result<Strin
 
 /// Decimal commitment -> Merkle leaf (little-endian bytes).
 pub fn commitment_to_element(commitment: &str) -> Result<Element> {
-    let value: BigUint = commitment
-        .parse()
-        .map_err(|_| anyhow!("invalid commitment: {commitment}"))?;
-    let bytes = value.to_bytes_le();
-    if bytes.len() > ELEMENT_SIZE {
-        bail!("invalid commitment: {commitment}");
-    }
-    let mut element = [0u8; ELEMENT_SIZE];
-    element[..bytes.len()].copy_from_slice(&bytes);
-    Ok(element)
+    common::commitment_to_leaf(commitment)
+        .ok_or_else(|| anyhow!("invalid commitment: {commitment}"))
 }

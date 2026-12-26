@@ -11,7 +11,7 @@ use std::fmt;
 use deadpool_postgres::{Manager, ManagerConfig, Pool, PoolError, RecyclingMethod};
 use tokio_postgres::NoTls;
 
-use crate::env::Config;
+use crate::config::DbConfig;
 
 /// A group row as stored in the database.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,10 +99,8 @@ pub struct Database {
 }
 
 impl Database {
-    /// Connects to Postgres using the DB_* environment variables.
-    /// `DB_POOL_SIZE` (default 16) sets how many connections are kept open.
-    pub async fn new() -> DbResult<Self> {
-        let env = Config::from_env().expect("Failed to load environment variables");
+    /// Connects to Postgres. `pool_size` connections are kept open.
+    pub async fn new(env: &DbConfig) -> DbResult<Self> {
         let mut pg = tokio_postgres::Config::new();
         pg.host(&env.host)
             .port(env.port)

@@ -12,7 +12,6 @@ tokio-postgres = "0.7"
 deadpool-postgres = "0.14"
 serde = { version = "1", features = ["derive"] }
 semaphore-protocol = { version = "0.1", features = ["serde"] }
-num-bigint = "0.5.1"
 tokio = { version = "1.53.1", features = ["full"] }
 axum = "0.8.9"
 base64 = "0.23.1"

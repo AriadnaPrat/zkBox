@@ -2,18 +2,16 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::{
-    Json, Router,
+    Router,
     extract::DefaultBodyLimit,
-    http::StatusCode,
     middleware,
-    response::{IntoResponse, Response},
     routing::{get, post},
 };
-use common::ErrorResponse;
 use tokio::net::TcpListener;
 
+use crate::config::Config;
 use crate::database::Database;
-use crate::group::GroupError;
+use crate::files::FileStore;
 use crate::limits::{self, Limits, RateLimiter};
 use crate::routes;
 
@@ -22,6 +20,7 @@ use crate::routes;
 #[derive(Clone)]
 pub struct AppState {
     pub db: Database,
+    pub files: FileStore,
     pub limits: Limits,
 }
 
@@ -59,36 +58,28 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-/// TLS certificate and key (PEM) from `TLS_CERT_FILE` / `TLS_KEY_FILE`.
-fn tls_files() -> Option<(String, String)> {
-    let cert = std::env::var("TLS_CERT_FILE")
-        .ok()
-        .filter(|s| !s.is_empty())?;
-    let key = std::env::var("TLS_KEY_FILE")
-        .ok()
-        .filter(|s| !s.is_empty())?;
-    Some((cert, key))
-}
-
-/// Serves the API on `addr` (e.g. "127.0.0.1:3000"), over HTTPS when
-/// `TLS_CERT_FILE` and `TLS_KEY_FILE` are set, plain HTTP otherwise.
-pub async fn run(addr: &str, db: Database) -> std::io::Result<()> {
+/// Serves the API on `config.api_addr`, over HTTPS when a TLS certificate
+/// is configured, plain HTTP otherwise.
+pub async fn run(config: Config, db: Database) -> std::io::Result<()> {
+    let addr = config.api_addr.as_str();
     let state = AppState {
         db,
-        limits: Limits::from_env(),
+        files: FileStore::new(&config.files_dir),
+        limits: config.limits,
     };
     // The client address is needed for the rate limit.
     let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
 
-    match tls_files() {
-        Some((cert, key)) => {
+    match &config.tls {
+        Some(tls) => {
             let _ = rustls::crypto::ring::default_provider().install_default();
-            let config = axum_server::tls_rustls::RustlsConfig::from_pem_file(&cert, &key).await?;
+            let rustls =
+                axum_server::tls_rustls::RustlsConfig::from_pem_file(&tls.cert, &tls.key).await?;
             let addr: SocketAddr = addr
                 .parse()
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
             println!("zkBox server listening on https://{addr}");
-            axum_server::bind_rustls(addr, config).serve(app).await
+            axum_server::bind_rustls(addr, rustls).serve(app).await
         }
         None => {
             let listener = TcpListener::bind(addr).await?;
@@ -97,49 +88,5 @@ pub async fn run(addr: &str, db: Database) -> std::io::Result<()> {
             );
             axum::serve(listener, app).await
         }
-    }
-}
-
-/// Error returned by handlers, converted into a JSON response.
-pub struct ApiError(GroupError);
-
-impl<E: Into<GroupError>> From<E> for ApiError {
-    fn from(e: E) -> Self {
-        ApiError(e.into())
-    }
-}
-
-impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
-        let status = match &self.0 {
-            GroupError::InvalidCommitment(_) | GroupError::BadRequest(_) => StatusCode::BAD_REQUEST,
-            GroupError::NotFound(_) | GroupError::UnknownIdentity(_) => StatusCode::NOT_FOUND,
-            GroupError::NotOwner => StatusCode::FORBIDDEN,
-            GroupError::AlreadyMember | GroupError::Conflict => StatusCode::CONFLICT,
-            GroupError::NotMember => StatusCode::NOT_FOUND,
-            GroupError::InvalidProof(_) => StatusCode::UNAUTHORIZED,
-            GroupError::ProofReused => StatusCode::CONFLICT,
-            GroupError::InvalidFileName(_) => StatusCode::BAD_REQUEST,
-            GroupError::FileNotFound(_) => StatusCode::NOT_FOUND,
-            GroupError::TooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
-            GroupError::Db(_) | GroupError::Semaphore(_) | GroupError::Io(_) => {
-                // Don't leak internals to clients; log them instead.
-                eprintln!("internal error: {}", self.0);
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(ErrorResponse {
-                        error: "internal server error".into(),
-                    }),
-                )
-                    .into_response();
-            }
-        };
-        (
-            status,
-            Json(ErrorResponse {
-                error: self.0.to_string(),
-            }),
-        )
-            .into_response()
     }
 }

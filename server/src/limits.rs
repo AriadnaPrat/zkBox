@@ -1,4 +1,5 @@
-//! Limits that keep one client from filling the disk or flooding the server.
+//! Limits that keep one client from filling the disk or flooding the server
+//! (read from the environment by [`crate::config`]).
 //!
 //! | Variable               | Default  | What it limits                          |
 //! |------------------------|----------|-----------------------------------------|
@@ -41,20 +42,7 @@ impl Default for Limits {
     }
 }
 
-fn var<T: std::str::FromStr>(name: &str) -> Option<T> {
-    std::env::var(name).ok().and_then(|v| v.trim().parse().ok())
-}
-
 impl Limits {
-    pub fn from_env() -> Self {
-        let d = Limits::default();
-        Limits {
-            max_file_bytes: var("MAX_FILE_BYTES").unwrap_or(d.max_file_bytes),
-            max_group_bytes: var("MAX_GROUP_BYTES").unwrap_or(d.max_group_bytes),
-            requests_per_minute: var("RATE_LIMIT_PER_MINUTE").unwrap_or(d.requests_per_minute),
-        }
-    }
-
     /// Biggest request body: a file travels base64-encoded (4/3 of its
     /// size), plus room for the proof and the JSON around it.
     pub fn max_body_bytes(&self) -> usize {

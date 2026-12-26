@@ -11,8 +11,34 @@
 
 pub mod zkey;
 
+use num_bigint::BigUint;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+// ---------------------------------------------------------------------------
+// Merkle tree leaves
+// ---------------------------------------------------------------------------
+
+/// A Semaphore tree leaf or node: 32 little-endian bytes
+/// (the same as `semaphore::group::Element`).
+pub type Leaf = [u8; 32];
+
+/// Decimal commitment -> tree leaf. `None` if it isn't a number that fits.
+pub fn commitment_to_leaf(commitment: &str) -> Option<Leaf> {
+    if commitment.is_empty() || !commitment.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let bytes = commitment.parse::<BigUint>().ok()?.to_bytes_le();
+    let mut leaf = [0u8; 32];
+    leaf.get_mut(..bytes.len())?.copy_from_slice(&bytes);
+    Some(leaf)
+}
+
+/// Tree leaf or node -> decimal, the representation Semaphore uses for
+/// commitments and roots.
+pub fn leaf_to_decimal(leaf: &Leaf) -> String {
+    BigUint::from_bytes_le(leaf).to_string()
+}
 
 // ---------------------------------------------------------------------------
 // Messages bound to each proof
@@ -303,6 +329,18 @@ mod tests {
             remove_member_message(1, "m", 1, &keys),
             remove_member_message(1, "m", 2, &keys)
         );
+    }
+
+    #[test]
+    fn leaves_roundtrip() {
+        let c = "12345678901234567890123456789";
+        assert_eq!(leaf_to_decimal(&commitment_to_leaf(c).unwrap()), c);
+        assert!(commitment_to_leaf("not-a-number").is_none());
+        assert!(commitment_to_leaf("-1").is_none());
+        assert!(commitment_to_leaf("").is_none());
+        // 2^256 doesn't fit in 32 bytes.
+        let too_big: BigUint = BigUint::from(1u8) << 256u32;
+        assert!(commitment_to_leaf(&too_big.to_string()).is_none());
     }
 
     #[test]

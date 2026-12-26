@@ -212,7 +212,7 @@ Each group is a Semaphore Merkle tree whose leaves are its members' *commitments
   added later receive the keys of every epoch.
 - The server still sees file **names**, sizes and when they change.
 
-See [cli/src/crypto/mod.rs](cli/src/crypto/mod.rs) for the details.
+See [cli/src/crypto.rs](cli/src/crypto.rs) for the details.
 
 ### Tests
 

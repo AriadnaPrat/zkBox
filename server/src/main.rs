@@ -1,15 +1,18 @@
-use server::{api, database::Database};
+use server::{api, config::Config, database::Database};
 
 #[tokio::main]
 async fn main() {
-    let addr = std::env::var("API_ADDR").unwrap_or_else(|_| "127.0.0.1:3000".to_string());
+    let config = Config::from_env().unwrap_or_else(|e| {
+        eprintln!("zkBox server: {e}");
+        std::process::exit(1);
+    });
 
-    let db = Database::new()
+    let db = Database::new(&config.db)
         .await
         .expect("Unable to connect to the database");
     db.create_db()
         .await
         .expect("Failed to create database tables");
 
-    api::run(&addr, db).await.expect("Server error");
+    api::run(config, db).await.expect("Server error");
 }
