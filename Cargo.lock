@@ -1095,7 +1095,7 @@ dependencies = [
  "semaphore-protocol",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.2",
 ]
 
 [[package]]
@@ -1111,7 +1111,7 @@ dependencies = [
  "hex",
  "num-bigint",
  "serde",
- "sha2 0.10.9",
+ "sha2 0.11.2",
 ]
 
 [[package]]
