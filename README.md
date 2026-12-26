@@ -1,40 +1,49 @@
-# CLI-monitor
-A basic CLI monitor where you can create groups and join others using zk-proof with Merkle Tree.
+# zkBox
 
-### Flow Diagram
+**Shared folders where the server doesn't know who you are and can't read your files.**
+
+zkBox is a terminal app for sharing files in groups. Every upload and download carries a
+[Semaphore](https://semaphore.pse.dev/) zero-knowledge proof: it shows the server that the request
+comes from *a* member of the group, without revealing *which* one. Files are encrypted on your
+machine with a key only the group's members have, so the server only ever stores ciphertext.
+
+- **Anonymous within the group:** the server can check you're a member, but not tell members apart.
+- **End-to-end encrypted:** files are encrypted before they leave the CLI; the server can't read them.
+- **No passwords:** your identity is a secret key that never leaves your machine.
+
+Built in Rust: a [ratatui](https://ratatui.rs) terminal client, an [axum](https://github.com/tokio-rs/axum)
+server and PostgreSQL.
+
+### How it works
 
 ```mermaid
 flowchart TD
-    A([$ cli start\nTerminal entry point]) --> B1
+    A([zkbox start]) --> B[Load or create your identity\nsecret stays on this machine]:::teal
+    B --> C[Publish your public key\none-leaf proof: I own this identity]:::teal
+    C --> D{Create or join?}:::purple
 
-    B1[The cli generates you an address]:::teal --> B2
+    D -->|Create| E[Generate a random group key\nwrap it for yourself]:::teal
+    E --> F[Create the group\nproof: I own this identity]:::teal
+    F --> G[Add members by commitment\nwrap the group key for each one]:::teal
+    G -.-> H
 
-    B2[Create or join a group?\nUser selects action]:::purple
+    D -->|Join| I[Give your commitment to the owner]:::coral
+    I --> J[The owner adds you\nyou receive the wrapped group key]:::coral
+    J -.-> H
 
-    B2 -->|Create| C
-    B2 -->|Join| D
+    H[Inside the group]:::blue
+    H --> K[Upload: encrypt with the group key\n+ anonymous membership proof]:::blue
+    H --> L[Download: anonymous membership proof\n+ decrypt with the group key]:::blue
 
-    C[Create group\nSet name & params]:::teal
-    C --> E[Generate ZK proof\nProve ownership]:::teal
-    E --> F[Publish group\nAnchor Merkle root]:::teal
-    F -.-> G
-
-    D[Find group\nBy ID or name]:::coral
-    D --> H[Generate ZK proof\nProve membership]:::coral
-    H --> I[Verify proof\nOn-chain / local check]:::coral
-    I -.-> G
-
-    G[Inside group session\nAuthenticated & private]:::blue
-    G --> J[Download file\n$ get filename]:::blue
-    G --> K[Upload file\n$ put filename]:::blue
-
-    classDef gray   fill:#D3D1C7,stroke:#5F5E5A,color:#2C2C2A
     classDef purple fill:#CECBF6,stroke:#534AB7,color:#26215C
     classDef teal   fill:#9FE1CB,stroke:#0F6E56,color:#04342C
     classDef coral  fill:#F5C4B3,stroke:#993C1D,color:#4A1B0C
     classDef blue   fill:#B5D4F4,stroke:#185FA5,color:#042C53
 ```
 
+Details: [How the ZK proofs are used](#how-the-zk-proofs-are-used) ·
+[How the files are encrypted](#how-the-files-are-encrypted) ·
+[Security model and limitations](#security-model-and-limitations)
 
 ## Project structure
 
@@ -42,8 +51,8 @@ flowchart TD
 zkBox/
 ├── cli/                 # Terminal app (ratatui TUI) → `zkbox` binary
 ├── server/              # HTTP API (axum) + PostgreSQL
-├── common/              # Types shared by cli and server (JSON requests/responses)
-├── docker-compose.yml   # PostgreSQL + server
+├── common/              # Types shared by cli and server, zkey hashes
+├── docker-compose.yml   # PostgreSQL (+ server, for deployment)
 └── .env.example         # Environment variables template
 ```
 
@@ -51,11 +60,13 @@ zkBox/
 
 ### Requirements
 
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (keep it open while you use it)
 - [Rust](https://rustup.rs/) to build and run the CLI, the server and the tests
 - `semaphore-protocol` also needs **Perl**, **protoc** and **libclang** to compile.
-  On Linux/WSL: `sudo apt install build-essential perl protobuf-compiler libclang-dev`
-
+  On Linux/WSL: `sudo apt install build-essential perl protobuf-compiler libclang-dev`.
+  On Windows, build from WSL.
+- PostgreSQL: the easiest way is [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+  (keep it open while you use it). To use a PostgreSQL installed on your machine instead,
+  see [DATABASE.md](DATABASE.md).
 ### 1. Set up the environment variables
 
 ```bash
@@ -230,3 +241,32 @@ docker exec -it zkbox-db psql -U postgres -d zkbox   # open a SQL console
 
 > If port 5432 is already taken (e.g. by a PostgreSQL installed on your machine),
 > change `DB_PORT` in `.env` or stop that PostgreSQL.
+
+## Security model and limitations
+
+zkBox is a learning project and hasn't been audited. What it protects against, and what it doesn't:
+
+**The server can't:**
+- read files or group keys (only ciphertext and wrapped keys reach it);
+- tell which member uploaded or downloaded a file;
+- act for someone without their secret (every action needs a proof);
+- replay a proof, or reuse it for another action or file;
+- swap files or public keys without the clients noticing.
+
+**The server can still:**
+- see file names and sizes, when they change, group names and member lists
+  (commitments are pseudonymous, but stable);
+- see which identity lists its own groups, and the IP address of every request
+  (use HTTPS, and Tor or a VPN if that matters);
+- refuse requests, delete files or hand out stale data (availability isn't protected).
+
+**Not implemented yet:**
+- removing members, deleting files or groups (removing a member would also need a new group key);
+- invitations: you have to pass your commitment to the owner by hand;
+- backing up or restoring your identity: if you lose the credential store, you lose access.
+  On systems without one (e.g. WSL) the secret is stored unencrypted in `~/.config/zkbox/`;
+- if the owner adds a member while someone else is uploading, the Merkle root changes and that
+  upload fails; it has to be retried.
+
+The zkey hashes in [common/src/zkey.rs](common/src/zkey.rs) were computed from the official
+artifacts when they were added; they detect any later change, not a file that was already tampered with.
