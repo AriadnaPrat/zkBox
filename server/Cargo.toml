@@ -11,10 +11,10 @@ dotenv = "0.15.0"
 tokio-postgres = "0.7"
 serde = { version = "1", features = ["derive"] }
 semaphore-protocol = { version = "0.1", features = ["serde"] }
-num-bigint = "0.4"
+num-bigint = "0.5.1"
 tokio = { version = "1.53.1", features = ["full"] }
 axum = "0.8.9"
-base64 = "0.22"
+base64 = "0.23.1"
 serde_json = "1"
-axum-server = { version = "0.7", default-features = false, features = ["tls-rustls-no-provider"] }
+axum-server = { version = "0.9.2", default-features = false, features = ["tls-rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
