@@ -275,50 +275,105 @@ impl App {
         Ok(())
     }
 
+    // Every proof costs time, so the actions below reuse the group info the
+    // CLI already has instead of asking the server again (which needs one
+    // more proof). If the group changed meanwhile (a member was added, so the
+    // Merkle root is different), the server rejects the proof: we then fetch
+    // the group once and retry. `r` always fetches it fresh.
+
+    /// Opens a group from the list: one proof (to list its files).
     fn open_group(&mut self, id: i32) -> anyhow::Result<()> {
-        let group = self.session.group(id)?;
-        self.files = self.session.files(&group)?;
+        let group = match self.groups.iter().find(|g| g.id == id) {
+            Some(g) => g.clone(),
+            None => self.session.group(id)?,
+        };
+        self.show_group(group)
+    }
+
+    /// `r`: fetches the group again (two proofs: the group, then its files).
+    fn refresh_group(&mut self) -> anyhow::Result<()> {
+        let group = self.session.group(self.current_id()?)?;
+        self.show_group(group)
+    }
+
+    fn show_group(&mut self, group: GroupInfo) -> anyhow::Result<()> {
+        let group = self.fresh_on_stale_root(group, |s, g| s.files(g).map(|f| ((), f)))?;
+        let (group, ((), files)) = group;
+        self.files = files;
         self.file_sel = self.file_sel.min(self.files.len().saturating_sub(1));
-        self.status = format!("Group #{id}: {}", group.name);
+        self.status = format!("Group #{}: {}", group.id, group.name);
         self.current = Some(group);
         self.screen = Screen::Group;
         Ok(())
     }
 
     fn create_group(&mut self, name: &str) -> anyhow::Result<()> {
+        // The server returns the new group, and it has no files yet:
+        // nothing else to fetch.
         let group = self.session.create_group(name)?;
         let id = group.id;
         self.previous = Screen::Home;
-        self.open_group(id)?;
+        self.files.clear();
+        self.file_sel = 0;
+        self.current = Some(group);
+        self.screen = Screen::Group;
         self.status = format!("Group '{name}' created with id {id}");
         Ok(())
     }
 
     fn add_member(&mut self, commitment: &str) -> anyhow::Result<()> {
-        let group = self.session.group(self.current_id()?)?;
+        let group = self.current_group()?;
+        // The server answers with the updated group (new member, new root).
         self.current = Some(self.session.add_member(&group, commitment)?);
         self.status = "Member added (the group key was shared with them)".into();
         Ok(())
     }
 
     fn upload(&mut self, path: &std::path::Path) -> anyhow::Result<()> {
-        let id = self.current_id()?;
-        // Always prove against the latest member list (the root may have changed).
-        let group = self.session.group(id)?;
         let (name, content) = file::read_for_upload(path)?;
-        self.session.upload(&group, &name, &content)?;
-        self.open_group(id)?;
+        let group = self.current_group()?;
+        let (group, ()) = self.fresh_on_stale_root(group, |s, g| s.upload(g, &name, &content))?;
+        if !self.files.contains(&name) {
+            self.files.push(name.clone());
+            self.files.sort();
+        }
+        self.current = Some(group);
         self.status = format!("Uploaded '{name}' (encrypted)");
         Ok(())
     }
 
     fn download(&mut self, name: &str) -> anyhow::Result<()> {
-        let id = self.current_id()?;
-        let group = self.session.group(id)?;
-        let content = self.session.download(&group, name)?;
-        let saved = file::save_download(id, name, &content)?;
+        let group = self.current_group()?;
+        let (group, content) = self.fresh_on_stale_root(group, |s, g| s.download(g, name))?;
+        let saved = file::save_download(group.id, name, &content)?;
+        self.current = Some(group);
         self.status = format!("Saved to {}", saved.display());
         Ok(())
+    }
+
+    /// Runs `action` with the group we have. If the server says the proof is
+    /// for an old Merkle root, fetches the group once and runs it again.
+    /// Returns the group that worked, so the caller can keep it.
+    fn fresh_on_stale_root<T>(
+        &mut self,
+        group: GroupInfo,
+        mut action: impl FnMut(&mut Session, &GroupInfo) -> anyhow::Result<T>,
+    ) -> anyhow::Result<(GroupInfo, T)> {
+        match action(&mut self.session, &group) {
+            Ok(value) => Ok((group, value)),
+            Err(e) if format!("{e:#}").contains("another Merkle root") => {
+                let fresh = self.session.group(group.id)?;
+                let value = action(&mut self.session, &fresh)?;
+                Ok((fresh, value))
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn current_group(&self) -> anyhow::Result<GroupInfo> {
+        self.current
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("no group is open"))
     }
 
     fn current_id(&self) -> anyhow::Result<i32> {

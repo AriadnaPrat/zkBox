@@ -8,9 +8,22 @@ edition = "2024"
 license = "MIT"
 authors = ["ariadna"]
 
-# Profiles only take effect at the workspace root
+# Profiles only take effect at the workspace root.
+
+# Dependencies (arkworks, the Semaphore prover...) are always built optimized,
+# even in debug builds: unoptimized, a ZK proof takes seconds instead of a
+# fraction of one. Our own crates stay unoptimized, so they still rebuild fast.
+# Dependencies also skip debug info, which keeps `target/` much smaller.
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+# Only line numbers for our own code: enough for backtraces, much less to link.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
-codegen-units = 1
-lto = true
-opt-level = "s"
+# Thin LTO: almost the same speed as full LTO, much faster to build.
+lto = "thin"
+opt-level = 3
 strip = true
