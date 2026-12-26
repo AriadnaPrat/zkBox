@@ -1,79 +1,77 @@
-# Create the database with POSTGREE
+# Database
 
-## Step 1: Install POSTGREE
+zkBox stores its data in PostgreSQL. The server creates (and upgrades) every table itself when it
+starts, so you only need an empty database and its credentials in `.env`.
+
+## Option A: Docker (recommended)
+
+```bash
+cp .env.example .env    # fill in DB_USER, DB_PASSWORD, DB_NAME
+docker compose up -d db
 ```
+
+Docker creates the user and the database from `.env` the first time. See the
+[README](README.md#useful-docker-commands) for more Docker commands.
+
+## Option B: PostgreSQL installed on your machine
+
+On Ubuntu / WSL:
+
+```bash
 sudo apt update
-sudo -u postgres psql
-```
-## Step 2: Create a user
-Import repository key
-```
-sudo apt install curl ca-certificates
-sudo install -d /usr/share/postgresql-common/pgdg
-sudo curl -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc --fail https://www.postgresql.org/media/keys/ACCC4CF8.asc
+sudo apt install postgresql
+sudo service postgresql start
 ```
 
-## Step 3: Create pgdg.sources
+Create a user and a database for zkBox (pick your own password):
 
-Use the next command line:
-```
-sudo nano /etc/apt/sources.list.d/pgdg.sources
-```
-
-And put this information, but change resolute by noble (Ubuntu 24.04)
-```
-Types: deb deb-src
-URIs: https://apt.postgresql.org/pub/repos/apt
-Suites: resolute-pgdg
-Architectures: amd64
-Components: main
-Signed-By: /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
-```
-## Step 4: Update version PostgreSQL 18
-```
-sudo apt update
-sudo apt install postgresql-18
-```
-Now we are going to install pgadmin
-## Step 5: Install pgAdmin
-```
-#
-# Setup the repository
-#
-
-# Install the public key for the repository (if not done previously):
-curl -fsS https://www.pgadmin.org/static/packages_pgadmin_org.pub | sudo gpg --dearmor -o /etc/apt/keyrings/packages-pgadmin-org.gpg
-sudo apt remove --purge pgadmin4 pgadmin4-desktop
-
-# Create the repository configuration file:
-sudo sh -c 'echo "deb [signed-by=/etc/apt/keyrings/packages-pgadmin-org.gpg] https://ftp.postgresql.org/pub/pgadmin/pgadmin4/apt/$(lsb_release -cs) pgadmin4 main" > /etc/apt/sources.list.d/pgadmin4.list && apt update'
-
-#
-# Install pgAdmin
-#
-
-# Install for both desktop and web modes:
-sudo apt install pgadmin4
-
-# Install for desktop mode only:
-sudo apt install pgadmin4-desktop
-
-# Install for web mode only: 
-sudo apt install pgadmin4-web 
-
-# Configure the webserver, if you installed pgadmin4-web:
-sudo /usr/pgadmin4/bin/setup-web.sh
+```bash
+sudo -u postgres psql -c "CREATE USER zkbox WITH PASSWORD 'change-me';"
+sudo -u postgres psql -c "CREATE DATABASE zkbox OWNER zkbox;"
 ```
 
-## Step 6: Get into http://localhost/pgadmin4/
-Insert your name and password
-Object -> register -> server
+And put the same values in `.env`:
 
-## Step 7: Configure your username in postgree
+```bash
+DB_HOST=localhost
+DB_PORT=5432
+DB_USER=zkbox
+DB_PASSWORD=change-me
+DB_NAME=zkbox
 ```
-sudo -u postgres psql
+
+Check that it works:
+
+```bash
+psql -h localhost -U zkbox -d zkbox -c "SELECT 1;"
 ```
+
+To browse the data with a GUI, [pgAdmin](https://www.pgadmin.org/download/) or
+[DBeaver](https://dbeaver.io/) can connect with those same values.
+
+## Tables
+
+| Table | What it holds |
+|-------|---------------|
+| `identity` | Identity commitments and their public keys. Private keys never reach the server. |
+| `group_` | Groups: name, owner commitment and current Merkle root. |
+| `group_member` | Tree leaves of each group, in order, with the group key wrapped for each member. |
+| `file` | File names per group. The encrypted contents live on disk, in `FILES_DIR`. |
+| `used_nullifier` | Nullifiers of every accepted proof, so none can be used twice. |
+
+The schema is defined in [server/src/database/mod.rs](server/src/database/mod.rs).
+
+## Starting from scratch
+
+To delete every table (all groups, members and file records):
+
+```bash
+# Docker
+docker compose down -v && docker compose up -d db
+
+# Local PostgreSQL
+psql -h localhost -U zkbox -d zkbox -c \
+  "DROP TABLE IF EXISTS used_nullifier, file, group_member, group_, identity CASCADE;"
 ```
-alter user postgres with password 'pwd';
-```
-## Step 8: 
+
+Uploaded files are kept in `FILES_DIR` (default `data/files/`): delete that folder too.

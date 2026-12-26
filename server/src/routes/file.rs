@@ -4,7 +4,7 @@ use axum::{
     http::StatusCode,
 };
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
-use common::{DownloadFileRequest, FileContent, UploadFileRequest};
+use common::{DownloadFileRequest, FileContent, ListFilesRequest, UploadFileRequest};
 
 use crate::api::{ApiError, AppState};
 use crate::files;
@@ -14,10 +14,13 @@ use crate::proof;
 /// Current Merkle root of a group: membership proofs must be made against it.
 async fn current_root(state: &AppState, group_id: i32) -> Result<String, GroupError> {
     let mut db = state.db.lock().await;
-    let group = db.get_group(group_id).await?.ok_or(GroupError::NotFound(group_id))?;
+    let group = db
+        .get_group(group_id)
+        .await?
+        .ok_or(GroupError::NotFound(group_id))?;
     group
         .merkle_root
-        .ok_or_else(|| GroupError::Semaphore("group has no members".into()))
+        .ok_or_else(|| GroupError::BadRequest("group has no members".into()))
 }
 
 async fn burn(state: &AppState, nullifier: &str) -> Result<(), GroupError> {
@@ -28,14 +31,17 @@ async fn burn(state: &AppState, nullifier: &str) -> Result<(), GroupError> {
     }
 }
 
-/// `GET /groups/{id}/files`: names of the files in a group.
+/// `POST /groups/{id}/files/list`: names of the files in a group.
+/// Needs a membership proof, so only members can see them.
 pub async fn list_files(
     State(state): State<AppState>,
     Path(id): Path<i32>,
+    Json(req): Json<ListFilesRequest>,
 ) -> Result<Json<Vec<String>>, ApiError> {
-    let mut db = state.db.lock().await;
-    db.get_group(id).await?.ok_or(GroupError::NotFound(id))?;
-    Ok(Json(db.get_files_per_group(id).await?))
+    let root = current_root(&state, id).await?;
+    let nullifier = proof::verify_only(&req.proof, &root, &common::list_files_message(id)).await?;
+    burn(&state, &nullifier).await?;
+    Ok(Json(state.db.lock().await.get_files_per_group(id).await?))
 }
 
 /// `POST /groups/{id}/files`: a member uploads (or overwrites) a file.
@@ -50,7 +56,7 @@ pub async fn upload_file(
     }
     let content = BASE64
         .decode(&req.content)
-        .map_err(|_| GroupError::InvalidFileName("content is not valid base64".into()))?;
+        .map_err(|_| GroupError::BadRequest("content is not valid base64".into()))?;
 
     let root = current_root(&state, id).await?;
     let message = common::upload_message(id, &req.name, &content);
@@ -77,5 +83,8 @@ pub async fn download_file(
     burn(&state, &nullifier).await?;
 
     let content = files::load(id, &req.name).await?;
-    Ok(Json(FileContent { name: req.name, content: BASE64.encode(content) }))
+    Ok(Json(FileContent {
+        name: req.name,
+        content: BASE64.encode(content),
+    }))
 }

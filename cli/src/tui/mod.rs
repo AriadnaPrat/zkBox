@@ -2,12 +2,13 @@
 //!
 //! Screens:
 //! - Home: shows your identity commitment and the main menu.
-//! - Group list: groups you own, or groups you're a member of.
+//! - Group list: groups you own, or groups you've been added to.
 //! - Group: members and files of one group; upload, download, add members.
 //! - Input: one-line text prompt (group name, commitment, file path).
 //!
 //! Slow operations (generating a ZK proof, network calls) are queued in
 //! `pending` and run right after a frame showing "working..." is drawn.
+//! The actual work (proofs, encryption) lives in [`crate::session`].
 
 mod views;
 
@@ -21,7 +22,7 @@ use ratatui::DefaultTerminal;
 use crate::api::Api;
 use crate::file;
 use crate::identity::IdentityUser;
-use crate::zk;
+use crate::session::Session;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListKind {
@@ -59,8 +60,8 @@ pub struct App {
     pub screen: Screen,
     /// Screen to go back to when an input prompt is closed.
     pub previous: Screen,
-    pub identity: IdentityUser,
-    pub api: Api,
+    pub session: Session,
+    /// Groups shown in the current list.
     pub groups: Vec<GroupInfo>,
     pub group_sel: usize,
     pub current: Option<GroupInfo>,
@@ -75,18 +76,21 @@ pub struct App {
 }
 
 impl App {
-    pub fn new() -> Self {
-        let identity = IdentityUser::new();
-        let api = Api::from_env();
-        let status = match api.register_identity(identity.get_commitment()) {
-            Ok(()) => format!("Connected to {}", api.base()),
-            Err(e) => format!("Could not connect to {}: {e}", api.base()),
+    /// Loads the identity and publishes its public key if needed
+    /// (the first time, this downloads a zkey and generates a proof).
+    pub fn new() -> anyhow::Result<Self> {
+        let session = Session::new(IdentityUser::new(), Api::from_env()?);
+        let mut status = match session.ensure_registered() {
+            Ok(()) => format!("Connected to {}", session.api.base()),
+            Err(e) => format!("Could not connect to {}: {e:#}", session.api.base()),
         };
-        App {
+        if session.api.is_insecure() {
+            status.push_str("  ·  Warning: not using HTTPS, traffic can be read on the network");
+        }
+        Ok(App {
             screen: Screen::Home,
             previous: Screen::Home,
-            identity,
-            api,
+            session,
             groups: Vec::new(),
             group_sel: 0,
             current: None,
@@ -98,7 +102,7 @@ impl App {
             pending: None,
             previous_for_input: None,
             exit: false,
-        }
+        })
     }
 
     pub fn run(&mut self, terminal: &mut DefaultTerminal) -> io::Result<()> {
@@ -123,7 +127,7 @@ impl App {
     pub fn is_owner(&self) -> bool {
         self.current
             .as_ref()
-            .is_some_and(|g| g.owner_commitment == self.identity.get_commitment())
+            .is_some_and(|g| g.owner_commitment == self.session.me())
     }
 
     // ------------------------------------------------------------------ input
@@ -145,8 +149,12 @@ impl App {
         match self.screen.clone() {
             Screen::Home => match key.code {
                 KeyCode::Char('q') => self.exit = true,
-                KeyCode::Char('1') => self.queue(Action::LoadGroups(ListKind::Owned), "Loading groups..."),
-                KeyCode::Char('2') => self.queue(Action::LoadGroups(ListKind::Joined), "Loading groups..."),
+                KeyCode::Char('1') => {
+                    self.queue(Action::LoadGroups(ListKind::Owned), "Loading groups...")
+                }
+                KeyCode::Char('2') => {
+                    self.queue(Action::LoadGroups(ListKind::Joined), "Loading groups...")
+                }
                 KeyCode::Char('3') => self.prompt(InputPurpose::GroupName),
                 _ => {}
             },
@@ -178,11 +186,16 @@ impl App {
                         self.queue(Action::OpenGroup(id), "Refreshing...");
                     }
                 }
-                KeyCode::Char('a') if self.is_owner() => self.prompt(InputPurpose::MemberCommitment),
+                KeyCode::Char('a') if self.is_owner() => {
+                    self.prompt(InputPurpose::MemberCommitment)
+                }
                 KeyCode::Char('u') => self.prompt(InputPurpose::UploadPath),
                 KeyCode::Char('d') => {
                     if let Some(name) = self.files.get(self.file_sel).cloned() {
-                        self.queue(Action::Download(name), "Generating ZK proof and downloading...");
+                        self.queue(
+                            Action::Download(name),
+                            "Generating ZK proof and downloading...",
+                        );
                     }
                 }
                 _ => {}
@@ -200,15 +213,17 @@ impl App {
                     }
                     self.close_prompt();
                     let (action, msg) = match purpose {
-                        InputPurpose::GroupName => {
-                            (Action::CreateGroup(value), "Generating ZK proof and creating the group...")
-                        }
-                        InputPurpose::MemberCommitment => {
-                            (Action::AddMember(value), "Generating ZK proof and adding member...")
-                        }
+                        InputPurpose::GroupName => (
+                            Action::CreateGroup(value),
+                            "Generating ZK proof and creating the group...",
+                        ),
+                        InputPurpose::MemberCommitment => (
+                            Action::AddMember(value),
+                            "Generating ZK proof and adding member...",
+                        ),
                         InputPurpose::UploadPath => (
                             Action::Upload(PathBuf::from(value.trim_matches('"'))),
-                            "Generating ZK proof and uploading file...",
+                            "Encrypting, generating ZK proof and uploading...",
                         ),
                     };
                     self.queue(action, msg);
@@ -247,11 +262,13 @@ impl App {
     }
 
     fn load_groups(&mut self, kind: ListKind) -> anyhow::Result<()> {
-        let me = self.identity.get_commitment();
-        self.groups = match kind {
-            ListKind::Owned => self.api.groups_owned_by(me)?,
-            ListKind::Joined => self.api.groups_with_member(me)?,
-        };
+        let me = self.session.me().to_string();
+        self.groups = self
+            .session
+            .groups()?
+            .into_iter()
+            .filter(|g| (g.owner_commitment == me) == (kind == ListKind::Owned))
+            .collect();
         self.group_sel = self.group_sel.min(self.groups.len().saturating_sub(1));
         self.screen = Screen::GroupList(kind);
         self.status = format!("{} group(s)", self.groups.len());
@@ -259,8 +276,8 @@ impl App {
     }
 
     fn open_group(&mut self, id: i32) -> anyhow::Result<()> {
-        let group = self.api.group(id)?;
-        self.files = self.api.files(id)?;
+        let group = self.session.group(id)?;
+        self.files = self.session.files(&group)?;
         self.file_sel = self.file_sel.min(self.files.len().saturating_sub(1));
         self.status = format!("Group #{id}: {}", group.name);
         self.current = Some(group);
@@ -269,8 +286,7 @@ impl App {
     }
 
     fn create_group(&mut self, name: &str) -> anyhow::Result<()> {
-        let proof = zk::owner_proof(&self.identity, &common::create_group_message(name))?;
-        let group = self.api.create_group(name, self.identity.get_commitment(), proof)?;
+        let group = self.session.create_group(name)?;
         let id = group.id;
         self.previous = Screen::Home;
         self.open_group(id)?;
@@ -279,38 +295,36 @@ impl App {
     }
 
     fn add_member(&mut self, commitment: &str) -> anyhow::Result<()> {
-        let id = self.current_id()?;
-        zk::commitment_to_element(commitment)?;
-        let proof = zk::owner_proof(&self.identity, &common::add_member_message(id, commitment))?;
-        self.current = Some(self.api.add_member(id, commitment, proof)?);
-        self.status = "Member added".into();
+        let group = self.session.group(self.current_id()?)?;
+        self.current = Some(self.session.add_member(&group, commitment)?);
+        self.status = "Member added (the group key was shared with them)".into();
         Ok(())
     }
 
     fn upload(&mut self, path: &std::path::Path) -> anyhow::Result<()> {
         let id = self.current_id()?;
         // Always prove against the latest member list (the root may have changed).
-        let group = self.api.group(id)?;
+        let group = self.session.group(id)?;
         let (name, content) = file::read_for_upload(path)?;
-        let message = common::upload_message(id, &name, &content);
-        let proof = zk::membership_proof(&self.identity, &group.members, &message)?;
-        self.api.upload(id, &name, &content, proof)?;
+        self.session.upload(&group, &name, &content)?;
         self.open_group(id)?;
-        self.status = format!("Uploaded '{name}'");
+        self.status = format!("Uploaded '{name}' (encrypted)");
         Ok(())
     }
 
     fn download(&mut self, name: &str) -> anyhow::Result<()> {
         let id = self.current_id()?;
-        let group = self.api.group(id)?;
-        let proof = zk::membership_proof(&self.identity, &group.members, &common::download_message(id, name))?;
-        let content = self.api.download(id, name, proof)?;
+        let group = self.session.group(id)?;
+        let content = self.session.download(&group, name)?;
         let saved = file::save_download(id, name, &content)?;
         self.status = format!("Saved to {}", saved.display());
         Ok(())
     }
 
     fn current_id(&self) -> anyhow::Result<i32> {
-        self.current.as_ref().map(|g| g.id).ok_or_else(|| anyhow::anyhow!("no group is open"))
+        self.current
+            .as_ref()
+            .map(|g| g.id)
+            .ok_or_else(|| anyhow::anyhow!("no group is open"))
     }
 }

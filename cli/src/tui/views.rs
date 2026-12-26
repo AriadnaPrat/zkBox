@@ -37,9 +37,15 @@ pub fn draw(app: &App, frame: &mut Frame) {
     } else {
         Style::new().fg(Color::Green)
     };
-    let text = if app.busy { format!("⏳ {}", app.status) } else { app.status.clone() };
+    let text = if app.busy {
+        format!("⏳ {}", app.status)
+    } else {
+        app.status.clone()
+    };
     frame.render_widget(
-        Paragraph::new(text).style(style).block(Block::bordered().title(" Status ")),
+        Paragraph::new(text)
+            .style(style)
+            .block(Block::bordered().title(" Status ")),
         status,
     );
 }
@@ -57,19 +63,35 @@ fn keys(pairs: &[(&str, &str)]) -> Line<'static> {
 fn home(app: &App, frame: &mut Frame, area: Rect) {
     let block = Block::bordered()
         .title(Line::from(" zkBox ".bold()).centered())
-        .title_bottom(keys(&[("1", "My groups"), ("2", "Joined groups"), ("3", "Create group"), ("q", "Quit")]).centered())
+        .title_bottom(
+            keys(&[
+                ("1", "My groups"),
+                ("2", "Joined groups"),
+                ("3", "Create group"),
+                ("q", "Quit"),
+            ])
+            .centered(),
+        )
         .border_set(border::THICK);
 
     let text = vec![
-        Line::from("Your identity (commitment). Give it to a group owner so they can add you:".bold()),
+        Line::from(
+            "Your identity (commitment). Give it to a group owner so they can add you:".bold(),
+        ),
         Line::from(""),
-        Line::from(app.identity.get_commitment().to_string().cyan()),
+        Line::from(app.session.me().to_string().cyan()),
         Line::from(""),
         Line::from("Your private key never leaves this machine: every upload or download carries"),
         Line::from("a zero-knowledge proof (Semaphore) showing that you are a member of the"),
         Line::from("group without revealing who you are."),
+        Line::from(""),
+        Line::from("Files are encrypted on this machine with the group's key before upload:"),
+        Line::from("the server only stores ciphertext."),
     ];
-    frame.render_widget(Paragraph::new(text).wrap(Wrap { trim: false }).block(block), area);
+    frame.render_widget(
+        Paragraph::new(text).wrap(Wrap { trim: false }).block(block),
+        area,
+    );
 }
 
 fn group_list(app: &App, kind: ListKind, frame: &mut Frame, area: Rect) {
@@ -79,15 +101,30 @@ fn group_list(app: &App, kind: ListKind, frame: &mut Frame, area: Rect) {
     };
     let block = Block::bordered()
         .title(Line::from(title.bold()).centered())
-        .title_bottom(keys(&[("↑↓", "Move"), ("Enter", "Open"), ("r", "Refresh"), ("Esc", "Back")]).centered())
+        .title_bottom(
+            keys(&[
+                ("↑↓", "Move"),
+                ("Enter", "Open"),
+                ("r", "Refresh"),
+                ("Esc", "Back"),
+            ])
+            .centered(),
+        )
         .border_set(border::THICK);
 
     if app.groups.is_empty() {
         let msg = match kind {
-            ListKind::Owned => "You haven't created any group yet. Press Esc, then 3 to create one.",
-            ListKind::Joined => "You aren't in any group yet. Give your commitment to a group owner.",
+            ListKind::Owned => {
+                "You haven't created any group yet. Press Esc, then 3 to create one."
+            }
+            ListKind::Joined => {
+                "You aren't in any group yet. Give your commitment to a group owner."
+            }
         };
-        frame.render_widget(Paragraph::new(msg).wrap(Wrap { trim: true }).block(block), area);
+        frame.render_widget(
+            Paragraph::new(msg).wrap(Wrap { trim: true }).block(block),
+            area,
+        );
         return;
     }
 
@@ -95,8 +132,17 @@ fn group_list(app: &App, kind: ListKind, frame: &mut Frame, area: Rect) {
         .groups
         .iter()
         .map(|g| {
-            let owner = if g.owner_commitment == app.identity.get_commitment() { "  (owner)" } else { "" };
-            ListItem::new(format!("#{:<4} {}  · {} member(s){owner}", g.id, g.name, g.members.len()))
+            let owner = if g.owner_commitment == app.session.me() {
+                "  (owner)"
+            } else {
+                ""
+            };
+            ListItem::new(format!(
+                "#{:<4} {}  · {} member(s){owner}",
+                g.id,
+                g.name,
+                g.members.len()
+            ))
         })
         .collect();
     let mut state = ListState::default().with_selected(Some(app.group_sel));
@@ -141,9 +187,13 @@ fn group(app: &App, frame: &mut Frame, area: Rect) {
     let files: Vec<ListItem> = if app.files.is_empty() {
         vec![ListItem::new("(no files yet, press u to upload one)".dim())]
     } else {
-        app.files.iter().map(|f| ListItem::new(f.as_str())).collect()
+        app.files
+            .iter()
+            .map(|f| ListItem::new(f.as_str()))
+            .collect()
     };
-    let mut state = ListState::default().with_selected((!app.files.is_empty()).then_some(app.file_sel));
+    let mut state =
+        ListState::default().with_selected((!app.files.is_empty()).then_some(app.file_sel));
     frame.render_stateful_widget(
         highlight(List::new(files).block(Block::new().borders(Borders::ALL).title(" Files "))),
         files_area,
@@ -155,7 +205,7 @@ fn group(app: &App, frame: &mut Frame, area: Rect) {
         .iter()
         .map(|m| {
             let mut label = short(m);
-            if m == app.identity.get_commitment() {
+            if m == app.session.me() {
                 label.push_str("  (you)");
             }
             if *m == g.owner_commitment {
@@ -173,8 +223,14 @@ fn group(app: &App, frame: &mut Frame, area: Rect) {
 fn input(app: &App, purpose: InputPurpose, frame: &mut Frame, area: Rect) {
     let (title, help) = match purpose {
         InputPurpose::GroupName => (" New group name ", "Up to 64 characters"),
-        InputPurpose::MemberCommitment => (" New member's commitment ", "Paste the number shown on their home screen"),
-        InputPurpose::UploadPath => (" Path of the file to upload ", "e.g. C:\\Users\\me\\notes.txt or ./notes.txt"),
+        InputPurpose::MemberCommitment => (
+            " New member's commitment ",
+            "Paste the number shown on their home screen",
+        ),
+        InputPurpose::UploadPath => (
+            " Path of the file to upload ",
+            "e.g. C:\\Users\\me\\notes.txt or ./notes.txt",
+        ),
     };
     let popup = centered(area, 70, 7);
     frame.render_widget(Clear, popup);
@@ -195,14 +251,19 @@ fn input(app: &App, purpose: InputPurpose, frame: &mut Frame, area: Rect) {
 }
 
 fn highlight(list: List<'_>) -> List<'_> {
-    list.highlight_style(Style::new().add_modifier(Modifier::REVERSED)).highlight_symbol("▶ ")
+    list.highlight_style(Style::new().add_modifier(Modifier::REVERSED))
+        .highlight_symbol("▶ ")
 }
 
 fn short(commitment: &str) -> String {
     if commitment.len() <= 20 {
         commitment.to_string()
     } else {
-        format!("{}…{}", &commitment[..10], &commitment[commitment.len() - 8..])
+        format!(
+            "{}…{}",
+            &commitment[..10],
+            &commitment[commitment.len() - 8..]
+        )
     }
 }
 

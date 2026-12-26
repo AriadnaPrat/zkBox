@@ -23,3 +23,7 @@ Thumbs.db
 
 # Files uploaded to the dev server (FILES_DIR)
 data/
+
+# TLS keys and certificates (see README > HTTPS)
+tls/
+*.pem

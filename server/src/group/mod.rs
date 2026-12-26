@@ -5,7 +5,7 @@
 use std::fmt;
 
 use num_bigint::BigUint;
-use semaphore::group::{Element, Group as SemaphoreGroup, ELEMENT_SIZE};
+use semaphore::group::{ELEMENT_SIZE, Element, Group as SemaphoreGroup};
 
 use crate::database::Database;
 
@@ -21,6 +21,10 @@ pub enum GroupError {
     InvalidProof(String),
     /// The proof's nullifier was already used (replayed proof).
     ProofReused,
+    /// A malformed request (bad name, bad key...).
+    BadRequest(String),
+    /// No identity registered with this commitment.
+    UnknownIdentity(String),
     InvalidFileName(String),
     FileNotFound(String),
     Io(std::io::Error),
@@ -37,6 +41,8 @@ impl fmt::Display for GroupError {
         match self {
             GroupError::InvalidProof(e) => write!(f, "invalid proof: {e}"),
             GroupError::ProofReused => write!(f, "this proof was already used"),
+            GroupError::BadRequest(m) => write!(f, "bad request: {m}"),
+            GroupError::UnknownIdentity(c) => write!(f, "unknown identity: {c}"),
             GroupError::InvalidFileName(n) => write!(f, "invalid file name: {n}"),
             GroupError::FileNotFound(n) => write!(f, "file not found: {n}"),
             GroupError::Io(e) => write!(f, "io error: {e}"),
@@ -81,7 +87,8 @@ pub fn element_to_string(element: &Element) -> String {
 /// Rebuilds the Semaphore group of `group_id` from the stored members.
 pub async fn load_tree(db: &mut Database, group_id: i32) -> Result<SemaphoreGroup, GroupError> {
     let members = db
-        .get_members(group_id).await?
+        .get_members(group_id)
+        .await?
         .iter()
         .map(|c| commitment_to_element(c))
         .collect::<Result<Vec<_>, _>>()?;
@@ -90,13 +97,25 @@ pub async fn load_tree(db: &mut Database, group_id: i32) -> Result<SemaphoreGrou
 
 /// Creates a group owned by `owner_commitment`, with the owner as its first member.
 /// Returns the new group id.
-pub async fn create_group(db: &mut Database, name: &str, owner_commitment: &str) -> Result<i32, GroupError> {
+pub async fn create_group(
+    db: &mut Database,
+    name: &str,
+    owner_commitment: &str,
+    wrapped_key: Option<&str>,
+) -> Result<i32, GroupError> {
     // Validate before touching the database.
     commitment_to_element(owner_commitment)?;
 
     db.insert_identity(owner_commitment).await?;
     let group_id = db.insert_group(name, owner_commitment).await?;
-    add_member(db, group_id, owner_commitment, owner_commitment).await?;
+    add_member(
+        db,
+        group_id,
+        owner_commitment,
+        owner_commitment,
+        wrapped_key,
+    )
+    .await?;
     Ok(group_id)
 }
 
@@ -104,14 +123,18 @@ pub async fn create_group(db: &mut Database, name: &str, owner_commitment: &str)
 /// Returns the new Merkle root.
 ///
 /// `caller_commitment` must already be authenticated by the API layer
-/// (e.g. by verifying a signature made with the owner's identity).
+/// (by verifying a one-leaf Semaphore proof made with the owner's identity).
 pub async fn add_member(
     db: &mut Database,
     group_id: i32,
     caller_commitment: &str,
     member_commitment: &str,
+    wrapped_key: Option<&str>,
 ) -> Result<String, GroupError> {
-    let group = db.get_group(group_id).await?.ok_or(GroupError::NotFound(group_id))?;
+    let group = db
+        .get_group(group_id)
+        .await?
+        .ok_or(GroupError::NotFound(group_id))?;
     if group.owner_commitment != caller_commitment {
         return Err(GroupError::NotOwner);
     }
@@ -123,12 +146,14 @@ pub async fn add_member(
     }
 
     let leaf_index = tree.size() as i32;
-    tree.add_member(leaf).map_err(|e| GroupError::Semaphore(format!("{e:?}")))?;
+    tree.add_member(leaf)
+        .map_err(|e| GroupError::Semaphore(format!("{e:?}")))?;
     let root = tree
         .root()
         .map(|r| element_to_string(&r))
         .ok_or_else(|| GroupError::Semaphore("empty tree after insert".into()))?;
 
-    db.insert_member(group_id, member_commitment, leaf_index, &root).await?;
+    db.insert_member(group_id, member_commitment, leaf_index, &root, wrapped_key)
+        .await?;
     Ok(root)
 }

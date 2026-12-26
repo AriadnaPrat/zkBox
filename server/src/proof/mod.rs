@@ -27,6 +27,9 @@ pub async fn verify_only(
     expected_root: &str,
     expected_message: &str,
 ) -> Result<String, GroupError> {
+    if proof_json.len() > 16 * 1024 {
+        return Err(GroupError::InvalidProof("proof too large".into()));
+    }
     let json = proof_json.to_owned();
     let root = expected_root.to_owned();
     let message = expected_message.to_owned();
@@ -37,19 +40,29 @@ pub async fn verify_only(
 }
 
 fn check(json: &str, expected_root: &str, expected_message: &str) -> Result<String, GroupError> {
-    let proof = SemaphoreProof::import(json).map_err(|e| GroupError::InvalidProof(e.to_string()))?;
+    let proof =
+        SemaphoreProof::import(json).map_err(|e| GroupError::InvalidProof(e.to_string()))?;
 
     if !(MIN_TREE_DEPTH..=MAX_TREE_DEPTH).contains(&proof.merkle_tree_depth) {
         return Err(GroupError::InvalidProof("bad tree depth".into()));
     }
     if proof.merkle_tree_root.to_string() != expected_root {
-        return Err(GroupError::InvalidProof("proof is for another Merkle root".into()));
+        return Err(GroupError::InvalidProof(
+            "proof is for another Merkle root".into(),
+        ));
     }
     if expected_message.len() > 32
         || proof.message.to_string() != to_big_uint(&expected_message.to_string()).to_string()
     {
-        return Err(GroupError::InvalidProof("proof is for another action".into()));
+        return Err(GroupError::InvalidProof(
+            "proof is for another action".into(),
+        ));
     }
+
+    // Never verify against a zkey that doesn't match its pinned hash:
+    // a forged key would make forged proofs pass.
+    common::zkey::ensure(proof.merkle_tree_depth, semaphore::utils::download_zkey)
+        .map_err(GroupError::Semaphore)?;
 
     let nullifier = proof.nullifier.to_string();
     if !Proof::verify_proof(proof) {
