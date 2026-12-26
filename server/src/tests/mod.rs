@@ -1,4 +1,5 @@
 #[cfg(test)]
+#[allow(clippy::module_inception)]
 mod tests {
     use crate::database::Database;
     use crate::env::Config;
@@ -14,13 +15,20 @@ mod tests {
     /// Unique seed so DB tests can run in parallel without clashing.
     fn unique(prefix: &str) -> String {
         use std::time::{SystemTime, UNIX_EPOCH};
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        return format!("{prefix}-{nanos}");
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        format!("{prefix}-{nanos}")
     }
 
     async fn db() -> Database {
-        let mut db = Database::new().await.expect("Unable to connect to database");
-        db.create_db().await.expect("Failed to create database tables");
+        let mut db = Database::new()
+            .await
+            .expect("Unable to connect to database");
+        db.create_db()
+            .await
+            .expect("Failed to create database tables");
         db
     }
 
@@ -52,7 +60,9 @@ mod tests {
 
     #[tokio::test]
     async fn create_database() {
-        let mut db = Database::new().await.expect("Unable to connect to database");
+        let mut db = Database::new()
+            .await
+            .expect("Unable to connect to database");
         assert!(db.create_db().await.is_ok());
         // Idempotent
         assert!(db.create_db().await.is_ok());
@@ -63,7 +73,9 @@ mod tests {
         let mut db = db().await;
         let owner = commitment(&unique("owner"));
 
-        let id = group::create_group(&mut db, "Test Group", &owner).await.unwrap();
+        let id = group::create_group(&mut db, "Test Group", &owner, None)
+            .await
+            .unwrap();
 
         let row = db.get_group(id).await.unwrap().unwrap();
         assert_eq!(row.name, "Test Group");
@@ -82,13 +94,34 @@ mod tests {
         let owner = commitment(&unique("owner"));
         let bob = commitment(&unique("bob"));
 
-        let id = group::create_group(&mut db, "G", &owner).await.unwrap();
-        let root_before = db.get_group(id).await.unwrap().unwrap().merkle_root.unwrap();
+        let id = group::create_group(&mut db, "G", &owner, None)
+            .await
+            .unwrap();
+        let root_before = db
+            .get_group(id)
+            .await
+            .unwrap()
+            .unwrap()
+            .merkle_root
+            .unwrap();
 
-        let root_after = group::add_member(&mut db, id, &owner, &bob).await.unwrap();
+        let root_after = group::add_member(&mut db, id, &owner, &bob, None)
+            .await
+            .unwrap();
         assert_ne!(root_before, root_after);
-        assert_eq!(db.get_group(id).await.unwrap().unwrap().merkle_root.unwrap(), root_after);
-        assert_eq!(db.get_members(id).await.unwrap(), vec![owner.clone(), bob.clone()]);
+        assert_eq!(
+            db.get_group(id)
+                .await
+                .unwrap()
+                .unwrap()
+                .merkle_root
+                .unwrap(),
+            root_after
+        );
+        assert_eq!(
+            db.get_members(id).await.unwrap(),
+            vec![owner.clone(), bob.clone()]
+        );
 
         // Root stored in the DB equals the root Semaphore computes for the same leaves,
         // so a client rebuilding the tree will produce proofs against this root.
@@ -97,19 +130,29 @@ mod tests {
             group::commitment_to_element(&bob).unwrap(),
         ])
         .unwrap();
-        assert_eq!(group::element_to_string(&expected.root().unwrap()), root_after);
+        assert_eq!(
+            group::element_to_string(&expected.root().unwrap()),
+            root_after
+        );
     }
 
     #[tokio::test]
     async fn files_survive_root_change() {
         let mut db = db().await;
         let owner = commitment(&unique("owner"));
-        let id = group::create_group(&mut db, "G", &owner).await.unwrap();
+        let id = group::create_group(&mut db, "G", &owner, None)
+            .await
+            .unwrap();
 
         db.insert_file("notes.txt", id).await.unwrap();
-        group::add_member(&mut db, id, &owner, &commitment(&unique("carol"))).await.unwrap();
+        group::add_member(&mut db, id, &owner, &commitment(&unique("carol")), None)
+            .await
+            .unwrap();
 
-        assert_eq!(db.get_files_per_group(id).await.unwrap(), vec!["notes.txt".to_string()]);
+        assert_eq!(
+            db.get_files_per_group(id).await.unwrap(),
+            vec!["notes.txt".to_string()]
+        );
     }
 
     #[tokio::test]
@@ -117,9 +160,13 @@ mod tests {
         let mut db = db().await;
         let owner = commitment(&unique("owner"));
         let intruder = commitment(&unique("intruder"));
-        let id = group::create_group(&mut db, "G", &owner).await.unwrap();
+        let id = group::create_group(&mut db, "G", &owner, None)
+            .await
+            .unwrap();
 
-        let err = group::add_member(&mut db, id, &intruder, &intruder).await.unwrap_err();
+        let err = group::add_member(&mut db, id, &intruder, &intruder, None)
+            .await
+            .unwrap_err();
         assert!(matches!(err, GroupError::NotOwner));
     }
 
@@ -127,9 +174,13 @@ mod tests {
     async fn cannot_add_same_member_twice() {
         let mut db = db().await;
         let owner = commitment(&unique("owner"));
-        let id = group::create_group(&mut db, "G", &owner).await.unwrap();
+        let id = group::create_group(&mut db, "G", &owner, None)
+            .await
+            .unwrap();
 
-        let err = group::add_member(&mut db, id, &owner, &owner).await.unwrap_err();
+        let err = group::add_member(&mut db, id, &owner, &owner, None)
+            .await
+            .unwrap_err();
         assert!(matches!(err, GroupError::AlreadyMember));
     }
 }

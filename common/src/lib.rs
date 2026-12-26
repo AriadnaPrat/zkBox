@@ -3,11 +3,13 @@
 //! Everything that travels between client and server (groups, commitments,
 //! proofs...) should be defined here, exactly once.
 //!
-//! Commitments and Merkle roots always travel as decimal numbers,
-//! the same way Semaphore represents them.
+//! Commitments, public keys and Merkle roots always travel as decimal
+//! numbers, the same way Semaphore represents them.
 //!
 //! Semaphore proofs travel as the JSON produced by
 //! `SemaphoreProof::export()`.
+
+pub mod zkey;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -27,17 +29,41 @@ pub fn digest32(data: &[u8]) -> String {
     hex::encode(Sha256::digest(data))[..32].to_string()
 }
 
-/// Message proving the owner wants to create a group with this name.
-pub fn create_group_message(name: &str) -> String {
-    digest32(format!("zkbox:create-group:{name}").as_bytes())
+/// Message proving the holder of `commitment` publishes this public key.
+pub fn register_identity_message(commitment: &str, public_key: &PublicKey) -> String {
+    digest32(
+        format!(
+            "zkbox:identity:{commitment}:{}:{}",
+            public_key.x, public_key.y
+        )
+        .as_bytes(),
+    )
 }
 
-/// Message proving the group owner wants to add `member`.
-pub fn add_member_message(group_id: i32, member: &str) -> String {
-    digest32(format!("zkbox:add-member:{group_id}:{member}").as_bytes())
+/// Message proving the holder of `commitment` asks for the groups they're in.
+pub fn query_groups_message(commitment: &str) -> String {
+    digest32(format!("zkbox:query-groups:{commitment}").as_bytes())
 }
 
-/// Message proving a member wants to upload this file with this content.
+/// Message proving the owner wants to create a group with this name
+/// (and this encrypted group key for themselves).
+pub fn create_group_message(name: &str, wrapped_key: &str) -> String {
+    digest32(format!("zkbox:create-group:{name}:{wrapped_key}").as_bytes())
+}
+
+/// Message proving the group owner wants to add `member`
+/// (with the group key encrypted for them).
+pub fn add_member_message(group_id: i32, member: &str, wrapped_key: &str) -> String {
+    digest32(format!("zkbox:add-member:{group_id}:{member}:{wrapped_key}").as_bytes())
+}
+
+/// Message proving a member wants to list the files of a group.
+pub fn list_files_message(group_id: i32) -> String {
+    digest32(format!("zkbox:list-files:{group_id}").as_bytes())
+}
+
+/// Message proving a member wants to upload this file with this
+/// (already encrypted) content.
 pub fn upload_message(group_id: i32, file_name: &str, content: &[u8]) -> String {
     let content_hash = hex::encode(Sha256::digest(content));
     digest32(format!("zkbox:put:{group_id}:{file_name}:{content_hash}").as_bytes())
@@ -64,23 +90,50 @@ pub fn is_valid_file_name(name: &str) -> bool {
 // API requests and responses
 // ---------------------------------------------------------------------------
 
-/// `POST /identity`: registers the public commitment of an identity.
+/// Baby Jubjub public key of a Semaphore identity (decimal coordinates).
+/// Its Poseidon hash is the identity commitment, so anyone can check that a
+/// key belongs to a commitment.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PublicKey {
+    pub x: String,
+    pub y: String,
+}
+
+/// `POST /identity`: publishes the public key of an identity. The proof
+/// (one-leaf tree) shows the sender holds the identity, so nobody can
+/// register a wrong key for someone else's commitment.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RegisterIdentityRequest {
     pub commitment: String,
+    pub public_key: PublicKey,
+    pub proof: String,
 }
 
+/// `GET /identity/{commitment}`
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RegisterIdentityResponse {
+pub struct IdentityInfo {
     pub commitment: String,
+    /// `None` until the identity publishes its key.
+    pub public_key: Option<PublicKey>,
 }
 
-/// `POST /groups`: creates a group. The proof shows that the sender
-/// owns `owner_commitment` (one-leaf tree).
+/// `POST /groups`: creates a group. The proof (one-leaf tree) shows that
+/// the sender owns `owner_commitment`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreateGroupRequest {
     pub name: String,
     pub owner_commitment: String,
+    /// Group key encrypted for the owner (see the cli's `crypto` module).
+    pub wrapped_key: String,
+    pub proof: String,
+}
+
+/// `POST /groups/query`: the groups the sender is a member of.
+/// The proof (one-leaf tree) shows the sender holds `commitment`, so only
+/// they can list their own groups.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QueryGroupsRequest {
+    pub commitment: String,
     pub proof: String,
 }
 
@@ -88,10 +141,12 @@ pub struct CreateGroupRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AddMemberRequest {
     pub commitment: String,
+    /// Group key encrypted for the new member.
+    pub wrapped_key: String,
     pub proof: String,
 }
 
-/// Public information about a group.
+/// A group, as seen by one of its members.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct GroupInfo {
     pub id: i32,
@@ -100,13 +155,21 @@ pub struct GroupInfo {
     pub owner_commitment: String,
     /// Member commitments, in tree leaf order.
     pub members: Vec<String>,
+    /// The group key encrypted for the member who asked.
+    pub my_wrapped_key: Option<String>,
+}
+
+/// `POST /groups/{id}/files/list`: a member lists the files (membership proof).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ListFilesRequest {
+    pub proof: String,
 }
 
 /// `POST /groups/{id}/files`: a member uploads a file.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UploadFileRequest {
     pub name: String,
-    /// Base64-encoded content.
+    /// Base64 of the encrypted content.
     pub content: String,
     pub proof: String,
 }
@@ -121,7 +184,7 @@ pub struct DownloadFileRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FileContent {
     pub name: String,
-    /// Base64-encoded content.
+    /// Base64 of the encrypted content.
     pub content: String,
 }
 
@@ -137,8 +200,12 @@ mod tests {
 
     #[test]
     fn messages_fit_in_a_proof() {
-        assert_eq!(create_group_message("g").len(), 32);
+        assert_eq!(create_group_message("g", "k").len(), 32);
         assert_ne!(download_message(1, "a"), download_message(2, "a"));
+        assert_ne!(
+            add_member_message(1, "m", "k1"),
+            add_member_message(1, "m", "k2")
+        );
     }
 
     #[test]

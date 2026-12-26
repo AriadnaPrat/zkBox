@@ -27,30 +27,70 @@ pub struct AppState {
 pub const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
 
 /// Builds the HTTP router.
+///
+/// Everything that reveals who is in a group or what it holds needs a proof:
+/// a one-leaf proof of your own identity (`/groups/query`), or an anonymous
+/// membership proof (`/files/...`). Only public keys are public.
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/identity", post(routes::identity::register_identity))
         .route(
-            "/groups",
-            get(routes::group::list_groups).post(routes::group::create_group),
+            "/identity/{commitment}",
+            get(routes::identity::get_identity),
         )
-        .route("/groups/{id}", get(routes::group::get_group))
+        .route("/groups", post(routes::group::create_group))
+        .route("/groups/query", post(routes::group::query_groups))
         .route("/groups/{id}/members", post(routes::group::add_member))
+        .route("/groups/{id}/files", post(routes::file::upload_file))
+        .route("/groups/{id}/files/list", post(routes::file::list_files))
         .route(
-            "/groups/{id}/files",
-            get(routes::file::list_files).post(routes::file::upload_file),
+            "/groups/{id}/files/download",
+            post(routes::file::download_file),
         )
-        .route("/groups/{id}/files/download", post(routes::file::download_file))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .with_state(state)
 }
 
-/// Serves the API on `addr` (e.g. "127.0.0.1:3000").
+/// TLS certificate and key (PEM) from `TLS_CERT_FILE` / `TLS_KEY_FILE`.
+fn tls_files() -> Option<(String, String)> {
+    let cert = std::env::var("TLS_CERT_FILE")
+        .ok()
+        .filter(|s| !s.is_empty())?;
+    let key = std::env::var("TLS_KEY_FILE")
+        .ok()
+        .filter(|s| !s.is_empty())?;
+    Some((cert, key))
+}
+
+/// Serves the API on `addr` (e.g. "127.0.0.1:3000"), over HTTPS when
+/// `TLS_CERT_FILE` and `TLS_KEY_FILE` are set, plain HTTP otherwise.
 pub async fn run(addr: &str, db: Database) -> std::io::Result<()> {
-    let state = AppState { db: Arc::new(Mutex::new(db)) };
-    let listener = TcpListener::bind(addr).await?;
-    axum::serve(listener, router(state)).await
+    let state = AppState {
+        db: Arc::new(Mutex::new(db)),
+    };
+    let app = router(state);
+
+    match tls_files() {
+        Some((cert, key)) => {
+            let _ = rustls::crypto::ring::default_provider().install_default();
+            let config = axum_server::tls_rustls::RustlsConfig::from_pem_file(&cert, &key).await?;
+            let addr: std::net::SocketAddr = addr
+                .parse()
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+            println!("zkBox server listening on https://{addr}");
+            axum_server::bind_rustls(addr, config)
+                .serve(app.into_make_service())
+                .await
+        }
+        None => {
+            let listener = TcpListener::bind(addr).await?;
+            println!(
+                "zkBox server listening on http://{addr} (no TLS: set TLS_CERT_FILE and TLS_KEY_FILE)"
+            );
+            axum::serve(listener, app).await
+        }
+    }
 }
 
 /// Error returned by handlers, converted into a JSON response.
@@ -65,8 +105,8 @@ impl<E: Into<GroupError>> From<E> for ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let status = match &self.0 {
-            GroupError::InvalidCommitment(_) => StatusCode::BAD_REQUEST,
-            GroupError::NotFound(_) => StatusCode::NOT_FOUND,
+            GroupError::InvalidCommitment(_) | GroupError::BadRequest(_) => StatusCode::BAD_REQUEST,
+            GroupError::NotFound(_) | GroupError::UnknownIdentity(_) => StatusCode::NOT_FOUND,
             GroupError::NotOwner => StatusCode::FORBIDDEN,
             GroupError::AlreadyMember => StatusCode::CONFLICT,
             GroupError::InvalidProof(_) => StatusCode::UNAUTHORIZED,
@@ -78,11 +118,19 @@ impl IntoResponse for ApiError {
                 eprintln!("internal error: {}", self.0);
                 return (
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(ErrorResponse { error: "internal server error".into() }),
+                    Json(ErrorResponse {
+                        error: "internal server error".into(),
+                    }),
                 )
                     .into_response();
             }
         };
-        (status, Json(ErrorResponse { error: self.0.to_string() })).into_response()
+        (
+            status,
+            Json(ErrorResponse {
+                error: self.0.to_string(),
+            }),
+        )
+            .into_response()
     }
 }

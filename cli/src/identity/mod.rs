@@ -16,6 +16,12 @@ pub struct IdentityUser {
     commitment: String,
 }
 
+impl Default for IdentityUser {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl IdentityUser {
     /// Loads the stored identity, or creates and stores a new one.
     pub fn new() -> Self {
@@ -33,7 +39,11 @@ impl IdentityUser {
         let stored = entry
             .as_ref()
             .and_then(|e| e.get_password().ok())
-            .or_else(|| fallback.as_ref().and_then(|p| std::fs::read_to_string(p).ok()))
+            .or_else(|| {
+                fallback
+                    .as_ref()
+                    .and_then(|p| std::fs::read_to_string(p).ok())
+            })
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
 
@@ -41,14 +51,14 @@ impl IdentityUser {
             // Random 256-bit secret from the OS RNG.
             let bytes: [u8; 32] = rand::random();
             let secret = hex::encode(bytes);
-            let saved = entry.as_ref().is_some_and(|e| e.set_password(&secret).is_ok());
-            if !saved {
-                if let Some(path) = &fallback {
-                    if let Some(dir) = path.parent() {
-                        let _ = std::fs::create_dir_all(dir);
-                    }
-                    let _ = std::fs::write(path, &secret);
+            let saved = entry
+                .as_ref()
+                .is_some_and(|e| e.set_password(&secret).is_ok());
+            if !saved && let Some(path) = &fallback {
+                if let Some(dir) = path.parent() {
+                    let _ = std::fs::create_dir_all(dir);
                 }
+                let _ = std::fs::write(path, &secret);
             }
             secret
         });
@@ -60,7 +70,10 @@ impl IdentityUser {
     pub fn from_secret(secret: &str) -> Self {
         let identity_item = Identity::new(secret.as_bytes());
         let commitment = identity_item.commitment().to_string();
-        IdentityUser { identity_item, commitment }
+        IdentityUser {
+            identity_item,
+            commitment,
+        }
     }
 
     pub fn get_commitment(&self) -> &str {

@@ -1,5 +1,5 @@
-use tokio_postgres::{Client, Error, NoTls};
 use crate::env::Config;
+use tokio_postgres::{Client, Error, NoTls};
 
 /// A group row as stored in the database.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,17 +16,12 @@ pub struct Database {
 }
 
 impl Database {
-
     /// Connects to Postgres using the DB_* environment variables.
     pub async fn new() -> Result<Self, Error> {
         let env_config = Config::from_env().expect("Failed to load environment variables");
         let connection_string = format!(
             "host={} port={} dbname={} user={} password={}",
-            env_config.host,
-            env_config.port,
-            env_config.name,
-            env_config.user,
-            env_config.password
+            env_config.host, env_config.port, env_config.name, env_config.user, env_config.password
         );
         let (client, connection) = tokio_postgres::connect(&connection_string, NoTls).await?;
         // The connection object drives the socket; it must run in its own task.
@@ -85,45 +80,117 @@ impl Database {
             CREATE TABLE IF NOT EXISTS used_nullifier (
                 nullifier TEXT PRIMARY KEY
             );
+
+            -- Public key of each identity (its Poseidon hash is the commitment).
+            -- Owners use it to encrypt the group key for new members.
+            ALTER TABLE identity ADD COLUMN IF NOT EXISTS public_key_x TEXT;
+            ALTER TABLE identity ADD COLUMN IF NOT EXISTS public_key_y TEXT;
+
+            -- Group key encrypted for each member. The server can't read it.
+            ALTER TABLE group_member ADD COLUMN IF NOT EXISTS wrapped_key TEXT;
             ",
-        ).await?;
+        )
+        .await?;
         tx.commit().await
     }
 
     pub async fn drop_tables(&mut self) -> Result<(), Error> {
-        self.client.batch_execute(
-            "
+        self.client
+            .batch_execute(
+                "
             DROP TABLE IF EXISTS used_nullifier;
             DROP TABLE IF EXISTS file;
             DROP TABLE IF EXISTS group_member;
             DROP TABLE IF EXISTS group_;
             DROP TABLE IF EXISTS identity;
             ",
-        ).await
+            )
+            .await
     }
 
     pub async fn insert_identity(&mut self, commitment: &str) -> Result<(), Error> {
-        self.client.execute(
-            "INSERT INTO identity (commitment) VALUES ($1) ON CONFLICT (commitment) DO NOTHING",
-            &[&commitment],
-        ).await?;
+        self.client
+            .execute(
+                "INSERT INTO identity (commitment) VALUES ($1) ON CONFLICT (commitment) DO NOTHING",
+                &[&commitment],
+            )
+            .await?;
         Ok(())
+    }
+
+    /// Registers an identity with its public key (replacing any previous key).
+    pub async fn set_public_key(
+        &mut self,
+        commitment: &str,
+        x: &str,
+        y: &str,
+    ) -> Result<(), Error> {
+        self.client
+            .execute(
+                "INSERT INTO identity (commitment, public_key_x, public_key_y) VALUES ($1, $2, $3)
+             ON CONFLICT (commitment) DO UPDATE
+             SET public_key_x = EXCLUDED.public_key_x, public_key_y = EXCLUDED.public_key_y",
+                &[&commitment, &x, &y],
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// `None` if the identity isn't registered; `Some(None)` if it has no public key yet.
+    pub async fn get_public_key(
+        &mut self,
+        commitment: &str,
+    ) -> Result<Option<Option<(String, String)>>, Error> {
+        let row = self
+            .client
+            .query_opt(
+                "SELECT public_key_x, public_key_y FROM identity WHERE commitment = $1",
+                &[&commitment],
+            )
+            .await?;
+        Ok(row.map(|r| {
+            let x: Option<String> = r.get(0);
+            let y: Option<String> = r.get(1);
+            x.zip(y)
+        }))
+    }
+
+    /// The group key encrypted for `commitment`, if it is a member.
+    pub async fn get_wrapped_key(
+        &mut self,
+        group_id: i32,
+        commitment: &str,
+    ) -> Result<Option<String>, Error> {
+        let row = self
+            .client
+            .query_opt(
+                "SELECT wrapped_key FROM group_member WHERE group_id = $1 AND commitment = $2",
+                &[&group_id, &commitment],
+            )
+            .await?;
+        Ok(row.and_then(|r| r.get(0)))
     }
 
     /// Creates an empty group and returns its id.
     pub async fn insert_group(&mut self, name: &str, owner_commitment: &str) -> Result<i32, Error> {
-        let row = self.client.query_one(
-            "INSERT INTO group_ (name, owner_commitment) VALUES ($1, $2) RETURNING id",
-            &[&name, &owner_commitment],
-        ).await?;
+        let row = self
+            .client
+            .query_one(
+                "INSERT INTO group_ (name, owner_commitment) VALUES ($1, $2) RETURNING id",
+                &[&name, &owner_commitment],
+            )
+            .await?;
         Ok(row.get(0))
     }
 
     pub async fn get_group(&mut self, group_id: i32) -> Result<Option<GroupRow>, Error> {
-        let row = self.client.query_opt(
-            "SELECT id, name, merkle_root, owner_commitment FROM group_ WHERE id = $1",
-            &[&group_id],
-        ).await?;
+        let row = self
+            .client
+            .query_opt(
+                "SELECT id, name, merkle_root, owner_commitment FROM group_ WHERE id = $1",
+                &[&group_id],
+            )
+            .await?;
         Ok(row.map(|r| GroupRow {
             id: r.get(0),
             name: r.get(1),
@@ -150,13 +217,19 @@ impl Database {
     }
 
     /// Groups the given identity is a member of (including the ones it owns).
-    pub async fn get_groups_with_member(&mut self, commitment: &str) -> Result<Vec<GroupRow>, Error> {
-        let rows = self.client.query(
-            "SELECT g.id, g.name, g.merkle_root, g.owner_commitment
+    pub async fn get_groups_with_member(
+        &mut self,
+        commitment: &str,
+    ) -> Result<Vec<GroupRow>, Error> {
+        let rows = self
+            .client
+            .query(
+                "SELECT g.id, g.name, g.merkle_root, g.owner_commitment
              FROM group_ g JOIN group_member m ON m.group_id = g.id
              WHERE m.commitment = $1 ORDER BY g.id",
-            &[&commitment],
-        ).await?;
+                &[&commitment],
+            )
+            .await?;
         Ok(rows
             .into_iter()
             .map(|r| GroupRow {
@@ -170,19 +243,25 @@ impl Database {
 
     /// Marks a proof nullifier as used. Returns `false` if it was already used.
     pub async fn use_nullifier(&mut self, nullifier: &str) -> Result<bool, Error> {
-        let inserted = self.client.execute(
-            "INSERT INTO used_nullifier (nullifier) VALUES ($1) ON CONFLICT DO NOTHING",
-            &[&nullifier],
-        ).await?;
+        let inserted = self
+            .client
+            .execute(
+                "INSERT INTO used_nullifier (nullifier) VALUES ($1) ON CONFLICT DO NOTHING",
+                &[&nullifier],
+            )
+            .await?;
         Ok(inserted == 1)
     }
 
     /// Members (identity commitments) of a group, ordered by leaf index.
     pub async fn get_members(&mut self, group_id: i32) -> Result<Vec<String>, Error> {
-        let rows = self.client.query(
-            "SELECT commitment FROM group_member WHERE group_id = $1 ORDER BY leaf_index",
-            &[&group_id],
-        ).await?;
+        let rows = self
+            .client
+            .query(
+                "SELECT commitment FROM group_member WHERE group_id = $1 ORDER BY leaf_index",
+                &[&group_id],
+            )
+            .await?;
         Ok(rows.into_iter().map(|r| r.get(0)).collect())
     }
 
@@ -193,16 +272,18 @@ impl Database {
         commitment: &str,
         leaf_index: i32,
         new_root: &str,
+        wrapped_key: Option<&str>,
     ) -> Result<(), Error> {
         let tx = self.client.transaction().await?;
         tx.execute(
-            "INSERT INTO group_member (group_id, commitment, leaf_index) VALUES ($1, $2, $3)",
-            &[&group_id, &commitment, &leaf_index],
+            "INSERT INTO group_member (group_id, commitment, leaf_index, wrapped_key) VALUES ($1, $2, $3, $4)",
+            &[&group_id, &commitment, &leaf_index, &wrapped_key],
         ).await?;
         tx.execute(
             "UPDATE group_ SET merkle_root = $1 WHERE id = $2",
             &[&new_root, &group_id],
-        ).await?;
+        )
+        .await?;
         tx.commit().await
     }
 
@@ -215,10 +296,13 @@ impl Database {
     }
 
     pub async fn get_files_per_group(&mut self, group_id: i32) -> Result<Vec<String>, Error> {
-        let rows = self.client.query(
-            "SELECT file_name FROM file WHERE group_id = $1 ORDER BY file_name",
-            &[&group_id],
-        ).await?;
+        let rows = self
+            .client
+            .query(
+                "SELECT file_name FROM file WHERE group_id = $1 ORDER BY file_name",
+                &[&group_id],
+            )
+            .await?;
         Ok(rows.into_iter().map(|r| r.get(0)).collect())
     }
 }

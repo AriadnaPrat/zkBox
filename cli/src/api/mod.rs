@@ -1,8 +1,9 @@
 //! HTTP client for the zkBox server.
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow};
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use common::*;
+use reqwest::StatusCode;
 use reqwest::blocking::{Client, Response};
 use serde::de::DeserializeOwned;
 
@@ -13,65 +14,161 @@ pub struct Api {
 
 impl Api {
     /// Server address from `ZKBOX_SERVER` (default `http://127.0.0.1:3000`).
-    pub fn from_env() -> Self {
+    /// For a server with a self-signed certificate, point `ZKBOX_CA_CERT` to
+    /// the certificate (PEM) to trust it.
+    pub fn from_env() -> Result<Self> {
         let base = std::env::var("ZKBOX_SERVER").unwrap_or_else(|_| "http://127.0.0.1:3000".into());
-        Self::new(&base)
+        let ca = std::env::var("ZKBOX_CA_CERT")
+            .ok()
+            .filter(|s| !s.is_empty());
+        Self::new(&base, ca.as_deref())
     }
 
-    pub fn new(base: &str) -> Self {
-        let http = Client::builder()
-            .timeout(std::time::Duration::from_secs(300))
-            .build()
-            .expect("failed to build HTTP client");
-        Api { base: base.trim_end_matches('/').to_string(), http }
+    pub fn new(base: &str, ca_cert_file: Option<&str>) -> Result<Self> {
+        let mut builder = Client::builder().timeout(std::time::Duration::from_secs(300));
+        if let Some(path) = ca_cert_file {
+            let pem =
+                std::fs::read(path).with_context(|| format!("cannot read ZKBOX_CA_CERT {path}"))?;
+            let cert = reqwest::Certificate::from_pem(&pem)
+                .context("ZKBOX_CA_CERT is not a PEM certificate")?;
+            builder = builder.add_root_certificate(cert);
+        }
+        Ok(Api {
+            base: base.trim_end_matches('/').to_string(),
+            http: builder.build().context("failed to build HTTP client")?,
+        })
     }
 
     pub fn base(&self) -> &str {
         &self.base
     }
 
-    pub fn register_identity(&self, commitment: &str) -> Result<()> {
-        let req = RegisterIdentityRequest { commitment: commitment.into() };
+    /// True if traffic goes unencrypted to another machine.
+    pub fn is_insecure(&self) -> bool {
+        let rest = match self.base.strip_prefix("http://") {
+            Some(rest) => rest,
+            None => return false,
+        };
+        let authority = rest.split('/').next().unwrap_or("");
+        let local = ["localhost", "127.0.0.1", "[::1]"]
+            .iter()
+            .any(|h| authority == *h || authority.starts_with(&format!("{h}:")));
+        !local
+    }
+
+    pub fn get_identity(&self, commitment: &str) -> Result<Option<IdentityInfo>> {
+        let resp = self
+            .http
+            .get(self.url(&format!("/identity/{commitment}")))
+            .send()?;
+        if resp.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        Ok(Some(json(resp)?))
+    }
+
+    pub fn register_identity(
+        &self,
+        commitment: &str,
+        public_key: PublicKey,
+        proof: String,
+    ) -> Result<()> {
+        let req = RegisterIdentityRequest {
+            commitment: commitment.into(),
+            public_key,
+            proof,
+        };
         check(self.http.post(self.url("/identity")).json(&req).send()?)?;
         Ok(())
     }
 
-    pub fn create_group(&self, name: &str, owner: &str, proof: String) -> Result<GroupInfo> {
-        let req = CreateGroupRequest { name: name.into(), owner_commitment: owner.into(), proof };
+    pub fn create_group(
+        &self,
+        name: &str,
+        owner: &str,
+        wrapped_key: String,
+        proof: String,
+    ) -> Result<GroupInfo> {
+        let req = CreateGroupRequest {
+            name: name.into(),
+            owner_commitment: owner.into(),
+            wrapped_key,
+            proof,
+        };
         json(self.http.post(self.url("/groups")).json(&req).send()?)
     }
 
-    pub fn groups_owned_by(&self, commitment: &str) -> Result<Vec<GroupInfo>> {
-        json(self.http.get(self.url(&format!("/groups?owner={commitment}"))).send()?)
+    pub fn query_groups(&self, commitment: &str, proof: String) -> Result<Vec<GroupInfo>> {
+        let req = QueryGroupsRequest {
+            commitment: commitment.into(),
+            proof,
+        };
+        json(
+            self.http
+                .post(self.url("/groups/query"))
+                .json(&req)
+                .send()?,
+        )
     }
 
-    pub fn groups_with_member(&self, commitment: &str) -> Result<Vec<GroupInfo>> {
-        json(self.http.get(self.url(&format!("/groups?member={commitment}"))).send()?)
+    pub fn add_member(
+        &self,
+        id: i32,
+        commitment: &str,
+        wrapped_key: String,
+        proof: String,
+    ) -> Result<GroupInfo> {
+        let req = AddMemberRequest {
+            commitment: commitment.into(),
+            wrapped_key,
+            proof,
+        };
+        json(
+            self.http
+                .post(self.url(&format!("/groups/{id}/members")))
+                .json(&req)
+                .send()?,
+        )
     }
 
-    pub fn group(&self, id: i32) -> Result<GroupInfo> {
-        json(self.http.get(self.url(&format!("/groups/{id}"))).send()?)
+    pub fn list_files(&self, id: i32, proof: String) -> Result<Vec<String>> {
+        let req = ListFilesRequest { proof };
+        json(
+            self.http
+                .post(self.url(&format!("/groups/{id}/files/list")))
+                .json(&req)
+                .send()?,
+        )
     }
 
-    pub fn add_member(&self, id: i32, commitment: &str, proof: String) -> Result<GroupInfo> {
-        let req = AddMemberRequest { commitment: commitment.into(), proof };
-        json(self.http.post(self.url(&format!("/groups/{id}/members"))).json(&req).send()?)
-    }
-
-    pub fn files(&self, id: i32) -> Result<Vec<String>> {
-        json(self.http.get(self.url(&format!("/groups/{id}/files"))).send()?)
-    }
-
+    /// `content` must already be encrypted.
     pub fn upload(&self, id: i32, name: &str, content: &[u8], proof: String) -> Result<()> {
-        let req = UploadFileRequest { name: name.into(), content: BASE64.encode(content), proof };
-        check(self.http.post(self.url(&format!("/groups/{id}/files"))).json(&req).send()?)?;
+        let req = UploadFileRequest {
+            name: name.into(),
+            content: BASE64.encode(content),
+            proof,
+        };
+        check(
+            self.http
+                .post(self.url(&format!("/groups/{id}/files")))
+                .json(&req)
+                .send()?,
+        )?;
         Ok(())
     }
 
+    /// Returns the encrypted content.
     pub fn download(&self, id: i32, name: &str, proof: String) -> Result<Vec<u8>> {
-        let req = DownloadFileRequest { name: name.into(), proof };
-        let file: FileContent =
-            json(self.http.post(self.url(&format!("/groups/{id}/files/download"))).json(&req).send()?)?;
+        let req = DownloadFileRequest {
+            name: name.into(),
+            proof,
+        };
+        let file: FileContent = json(
+            self.http
+                .post(self.url(&format!("/groups/{id}/files/download")))
+                .json(&req)
+                .send()?,
+        )?;
         Ok(BASE64.decode(file.content)?)
     }
 

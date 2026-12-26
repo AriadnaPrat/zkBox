@@ -41,6 +41,9 @@ fn prove(user: &IdentityUser, leaves: &[Element], message: &str) -> Result<Strin
     // burns so the same proof can't be replayed.
     let scope = hex::encode(rand::random::<[u8; 16]>());
 
+    // Only prove with a zkey that matches its pinned hash.
+    common::zkey::ensure(depth, semaphore::utils::download_zkey).map_err(|e| anyhow!(e))?;
+
     // The prover prints debug info with `println!`, which would scribble over
     // the TUI. Silence stdout while it runs (nothing else draws meanwhile).
     let _quiet = gag::Gag::stdout().ok();
