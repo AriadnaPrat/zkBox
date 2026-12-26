@@ -50,6 +50,7 @@ pub enum Screen {
 enum Action {
     LoadGroups(ListKind),
     OpenGroup(i32),
+    RefreshGroup,
     CreateGroup(String),
     AddMember(String),
     Upload(PathBuf),
@@ -181,11 +182,7 @@ impl App {
                 }
                 KeyCode::Up => self.file_sel = self.file_sel.saturating_sub(1),
                 KeyCode::Down if self.file_sel + 1 < self.files.len() => self.file_sel += 1,
-                KeyCode::Char('r') => {
-                    if let Some(id) = self.current.as_ref().map(|g| g.id) {
-                        self.queue(Action::OpenGroup(id), "Refreshing...");
-                    }
-                }
+                KeyCode::Char('r') => self.queue(Action::RefreshGroup, "Refreshing..."),
                 KeyCode::Char('a') if self.is_owner() => {
                     self.prompt(InputPurpose::MemberCommitment)
                 }
@@ -251,6 +248,7 @@ impl App {
         let result = match action {
             Action::LoadGroups(kind) => self.load_groups(kind),
             Action::OpenGroup(id) => self.open_group(id),
+            Action::RefreshGroup => self.refresh_group(),
             Action::CreateGroup(name) => self.create_group(&name),
             Action::AddMember(commitment) => self.add_member(&commitment),
             Action::Upload(path) => self.upload(&path),
@@ -297,8 +295,7 @@ impl App {
     }
 
     fn show_group(&mut self, group: GroupInfo) -> anyhow::Result<()> {
-        let group = self.fresh_on_stale_root(group, |s, g| s.files(g).map(|f| ((), f)))?;
-        let (group, ((), files)) = group;
+        let (group, files) = self.fresh_on_stale_root(group, |s, g| s.files(g))?;
         self.files = files;
         self.file_sel = self.file_sel.min(self.files.len().saturating_sub(1));
         self.status = format!("Group #{}: {}", group.id, group.name);
