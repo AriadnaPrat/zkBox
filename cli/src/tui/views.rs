@@ -156,6 +156,9 @@ fn group_list(app: &App, kind: ListKind, frame: &mut Frame, area: Rect) {
 fn group(app: &App, frame: &mut Frame, area: Rect) {
     let Some(g) = &app.current else { return };
     let mut hints = vec![("↑↓", "Move"), ("Tab", "Files/Members")];
+    if !app.owner_verified() {
+        hints.push(("v", "Verify owner"));
+    }
     match app.pane {
         Pane::Files => hints.extend([("d", "Download"), ("u", "Upload"), ("x", "Delete")]),
         Pane::Members if app.is_owner() => hints.extend([("a", "Add"), ("x", "Remove")]),
@@ -172,7 +175,7 @@ fn group(app: &App, frame: &mut Frame, area: Rect) {
 
     let [info, lists] = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(5), Constraint::Min(3)])
+        .constraints([Constraint::Length(6), Constraint::Min(3)])
         .areas(inner);
     let [files_area, members_area] = Layout::default()
         .direction(Direction::Horizontal)
@@ -180,10 +183,23 @@ fn group(app: &App, frame: &mut Frame, area: Rect) {
         .areas(lists);
 
     let role = if app.is_owner() { "owner" } else { "member" };
+    let owner = if app.is_owner() {
+        Span::raw("you").bold()
+    } else if app.owner_verified() {
+        Span::raw(format!("{} ✓ verified", short(&g.owner_commitment))).green()
+    } else {
+        Span::raw(format!(
+            "{} NOT verified: press v and paste the commitment the owner gave you",
+            short(&g.owner_commitment)
+        ))
+        .red()
+        .bold()
+    };
     let root = g.merkle_root.clone().unwrap_or_else(|| "—".into());
     frame.render_widget(
         Paragraph::new(vec![
             Line::from(vec![Span::raw("Your role: "), Span::raw(role).bold()]),
+            Line::from(vec![Span::raw("Owner: "), owner]),
             Line::from(vec![Span::raw("Merkle root: "), Span::raw(root).dim()]),
             Line::from(vec![
                 Span::raw("Group key epoch: "),
@@ -288,6 +304,10 @@ fn input(app: &App, purpose: InputPurpose, frame: &mut Frame, area: Rect) {
         InputPurpose::MemberCommitment => (
             " New member's commitment ",
             "Paste the number shown on their home screen",
+        ),
+        InputPurpose::OwnerCommitment => (
+            " Owner's commitment ",
+            "Ask the owner for it (it's on their home screen) and paste it here",
         ),
         InputPurpose::UploadPath => (
             " Path of the file to upload ",

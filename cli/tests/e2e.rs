@@ -15,8 +15,9 @@ use cli::api::Api;
 use cli::crypto;
 use cli::identity::IdentityUser;
 use cli::session::Session;
+use cli::state::LocalState;
 use cli::zk;
-use common::WrappedKey;
+use common::{UploadFileRequest, WrappedKey};
 
 fn unique(prefix: &str) -> String {
     let nanos = std::time::SystemTime::now()
@@ -27,12 +28,37 @@ fn unique(prefix: &str) -> String {
 }
 
 fn user(name: &str) -> Session {
-    let s = Session::new(
+    let s = Session::with_state(
         IdentityUser::from_secret(&unique(name)),
         Api::from_env().unwrap(),
+        LocalState::in_memory(),
     );
     s.ensure_registered().unwrap();
     s
+}
+
+/// An upload request made by hand, to try what the CLI would never send.
+fn raw_upload(
+    user: &Session,
+    members: &[String],
+    id: i32,
+    name: &str,
+    signed: &[u8],
+    sent: &[u8],
+) -> UploadFileRequest {
+    let hash = common::write_token_hash("t");
+    let msg = common::upload_message(id, name, 0, 1, &hash, signed);
+    let proof = zk::membership_proof(&user.identity, members, &msg).unwrap();
+    use base64::Engine;
+    UploadFileRequest {
+        name: name.into(),
+        key_epoch: 0,
+        version: 1,
+        write_token_hash: hash,
+        write_token: None,
+        content: base64::engine::general_purpose::STANDARD.encode(sent),
+        proof,
+    }
 }
 
 #[test]
@@ -90,18 +116,31 @@ fn full_flow_with_zk_proofs_and_encryption() {
     let group = alice.add_member(&group, bob.me()).unwrap();
     assert_eq!(group.members.len(), 2);
 
-    // Bob sees the group and uploads an (encrypted) file.
+    // Bob sees the group, but won't use its key until he has checked who the
+    // owner is (a lying server could pose as the owner).
     let bobs_view = bob.group(id).unwrap();
+    assert!(!bob.owner_verified(&bobs_view));
+    assert!(bob.group_key(&bobs_view, 0).is_err());
+    assert!(bob.upload(&bobs_view, "hola.txt", b"x", None).is_err());
+    assert!(bob.verify_owner(&bobs_view, eve.me()).is_err());
+    bob.verify_owner(&bobs_view, alice.me()).unwrap();
+    assert!(bob.owner_verified(&bobs_view));
+
+    // Now Bob uploads an (encrypted) file.
     assert_eq!(
         bob.group_key(&bobs_view, 0).unwrap(),
         alice.group_key(&group, 0).unwrap()
     );
     let content = b"hola desde zkBox".to_vec();
-    bob.upload(&bobs_view, "hola.txt", &content).unwrap();
+    assert_eq!(
+        bob.upload(&bobs_view, "hola.txt", &content, None).unwrap(),
+        1
+    );
     let files = bob.files(&bobs_view).unwrap();
     assert_eq!(files.len(), 1);
     assert_eq!(files[0].name, "hola.txt");
     assert_eq!(files[0].key_epoch, 0);
+    assert_eq!(files[0].version, 1);
 
     // The server only has ciphertext.
     let msg = common::download_message(id, "hola.txt");
@@ -118,9 +157,43 @@ fn full_flow_with_zk_proofs_and_encryption() {
     assert_eq!(alice.download(&group, "hola.txt").unwrap(), content);
 
     // A proof for one upload can't be used to upload something else.
-    let msg = common::upload_message(id, "otro.txt", 0, b"x");
-    let proof = zk::membership_proof(&bob.identity, &group.members, &msg).unwrap();
-    assert!(api.upload(id, "otro.txt", 0, b"y", proof).is_err());
+    let req = raw_upload(&bob, &group.members, id, "otro.txt", b"x", b"y");
+    assert!(api.upload(id, &req).is_err());
+
+    // A proof for a tree of the wrong depth is rejected before anything else
+    // (it would make the server fetch another zkey).
+    // Same root, but proved as a tree of depth 3 instead of 1.
+    let leaves: Vec<_> = group
+        .members
+        .iter()
+        .map(|m| zk::commitment_to_element(m).unwrap())
+        .collect();
+    let deep = semaphore::proof::Proof::generate_proof(
+        bob.identity.identity().clone(),
+        semaphore::proof::GroupOrMerkleProof::Group(semaphore::group::Group::new(&leaves).unwrap()),
+        common::list_files_message(id),
+        "1234".into(),
+        3,
+    )
+    .unwrap()
+    .export()
+    .unwrap();
+    let err = api.list_files(id, deep).unwrap_err().to_string();
+    assert!(err.contains("depth"), "{err}");
+
+    // Alice can't replace Bob's file: she doesn't have its write token.
+    let hola = files[0].clone();
+    assert!(
+        alice
+            .upload(&group, "hola.txt", b"otra cosa", Some(&hola))
+            .is_err()
+    );
+    // Bob can, and it becomes version 2.
+    assert_eq!(
+        bob.upload(&bobs_view, "hola.txt", &content, Some(&hola))
+            .unwrap(),
+        2
+    );
 
     // Eve isn't a member: a fake member list gives a different Merkle root,
     // so she can neither list nor download the files.
@@ -156,6 +229,7 @@ fn full_flow_with_zk_proofs_and_encryption() {
 
     // Only the owner can remove members.
     let carols_view = carol.group(id).unwrap();
+    carol.verify_owner(&carols_view, alice.me()).unwrap();
     assert!(carol.remove_member(&carols_view, bob.me()).is_err());
 
     let group = alice.remove_member(&group, bob.me()).unwrap();
@@ -170,17 +244,20 @@ fn full_flow_with_zk_proofs_and_encryption() {
     assert!(bob.groups().unwrap().iter().all(|g| g.id != id));
     assert!(bob.files(&bobs_view).is_err());
     assert!(bob.download(&bobs_view, "hola.txt").is_err());
-    let msg = common::upload_message(id, "x.txt", 0, b"x");
-    let proof = zk::membership_proof(&bob.identity, &bobs_view.members, &msg).unwrap();
-    assert!(api.upload(id, "x.txt", 0, b"x", proof).is_err());
+    let req = raw_upload(&bob, &bobs_view.members, id, "x.txt", b"x", b"x");
+    assert!(api.upload(id, &req).is_err());
 
     // Carol, who stays, gets the new key. A stale view (epoch 0) can't upload...
-    assert!(carol.upload(&carols_view, "nuevo.txt", b"secreto").is_err());
+    assert!(
+        carol
+            .upload(&carols_view, "nuevo.txt", b"secreto", None)
+            .is_err()
+    );
     // ...the fresh one can, and the file uses epoch 1.
     let carols_view = carol.group(id).unwrap();
     assert_eq!(carols_view.my_wrapped_keys.len(), 2);
     carol
-        .upload(&carols_view, "nuevo.txt", b"despues de bob")
+        .upload(&carols_view, "nuevo.txt", b"despues de bob", None)
         .unwrap();
     let files = carol.files(&carols_view).unwrap();
     let nuevo = files.iter().find(|f| f.name == "nuevo.txt").unwrap();
@@ -188,10 +265,10 @@ fn full_flow_with_zk_proofs_and_encryption() {
     // Bob's old key doesn't open it.
     let msg = common::download_message(id, "nuevo.txt");
     let proof = zk::membership_proof(&carol.identity, &carols_view.members, &msg).unwrap();
-    let (epoch, blob) = api.download(id, "nuevo.txt", proof).unwrap();
-    assert_eq!(epoch, 1);
+    let (file, blob) = api.download(id, "nuevo.txt", proof).unwrap();
+    assert_eq!(file.key_epoch, 1);
     let old_key = bob.group_key(&bobs_view, 0).unwrap();
-    assert!(crypto::decrypt_file(&old_key, id, "nuevo.txt", &blob).is_err());
+    assert!(crypto::decrypt_file(&old_key, id, "nuevo.txt", file.version, &blob).is_err());
 
     // Old files still open (with the epoch 0 key), new ones with epoch 1.
     assert_eq!(carol.download(&carols_view, "hola.txt").unwrap(), content);
@@ -204,6 +281,7 @@ fn full_flow_with_zk_proofs_and_encryption() {
     let mut dave = user("dave");
     let group = alice.add_member(&carols_view, dave.me()).unwrap();
     let daves_view = dave.group(id).unwrap();
+    dave.verify_owner(&daves_view, alice.me()).unwrap();
     assert_eq!(daves_view.my_wrapped_keys.len(), 2);
     assert_eq!(dave.download(&daves_view, "hola.txt").unwrap(), content);
     assert_eq!(
@@ -212,7 +290,13 @@ fn full_flow_with_zk_proofs_and_encryption() {
     );
 
     // ---- Deleting files ----
-    dave.delete_file(&daves_view, "hola.txt").unwrap();
+    // Only the uploader (with the write token) or the owner can delete.
+    assert!(dave.delete_file(&daves_view, "hola.txt").is_err());
+    assert!(dave.delete_file(&daves_view, "nuevo.txt").is_err());
+    // Bob was the uploader of hola.txt, but he's out of the group.
+    assert!(bob.delete_file(&bobs_view, "hola.txt").is_err());
+    // The owner can delete anything.
+    alice.delete_file(&group, "hola.txt").unwrap();
     let names: Vec<String> = alice
         .files(&group)
         .unwrap()
@@ -221,5 +305,7 @@ fn full_flow_with_zk_proofs_and_encryption() {
         .collect();
     assert_eq!(names, vec!["nuevo.txt".to_string()]);
     assert!(alice.download(&group, "hola.txt").is_err());
-    assert!(dave.delete_file(&daves_view, "hola.txt").is_err());
+    // Carol deletes her own file.
+    carol.delete_file(&daves_view, "nuevo.txt").unwrap();
+    assert!(alice.files(&group).unwrap().is_empty());
 }

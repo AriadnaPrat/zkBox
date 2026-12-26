@@ -7,6 +7,7 @@
 //! and the client retries.
 
 use std::fmt;
+use std::future::Future;
 
 use deadpool_postgres::{Manager, ManagerConfig, Pool, PoolError, RecyclingMethod};
 use tokio_postgres::NoTls;
@@ -31,6 +32,18 @@ pub struct FileRow {
     pub name: String,
     pub size: i64,
     pub key_epoch: i32,
+    pub version: i32,
+}
+
+/// A file being uploaded (see [`Database::put_file`]).
+pub struct NewFile<'a> {
+    pub name: &'a str,
+    pub size: i64,
+    pub key_epoch: i32,
+    pub version: i32,
+    pub write_token_hash: &'a str,
+    /// The current write token, to replace an existing file.
+    pub write_token: Option<&'a str>,
 }
 
 #[derive(Debug)]
@@ -39,6 +52,14 @@ pub enum DbError {
     Pool(PoolError),
     /// The group changed while the request was being processed.
     Conflict,
+    /// The upload isn't the next version of the file.
+    StaleVersion,
+    /// The write token doesn't match the file's.
+    WrongWriteToken,
+    /// The group would go over `max_group_bytes`.
+    QuotaExceeded,
+    /// Storing the file on disk failed (nothing was written to the database).
+    Io(std::io::Error),
 }
 
 impl fmt::Display for DbError {
@@ -47,6 +68,10 @@ impl fmt::Display for DbError {
             DbError::Pg(e) => write!(f, "{e}"),
             DbError::Pool(e) => write!(f, "connection pool: {e}"),
             DbError::Conflict => write!(f, "the group changed meanwhile"),
+            DbError::StaleVersion => write!(f, "the file changed meanwhile"),
+            DbError::WrongWriteToken => write!(f, "wrong write token"),
+            DbError::QuotaExceeded => write!(f, "group over its quota"),
+            DbError::Io(e) => write!(f, "{e}"),
         }
     }
 }
@@ -70,7 +95,8 @@ pub type DbResult<T> = Result<T, DbError>;
 /// Bump this whenever `create_db` changes, so existing databases get upgraded.
 /// 1: identities, groups, members, files, nullifiers, public keys.
 /// 2: key epochs (`group_key`), file sizes.
-pub const SCHEMA_VERSION: i32 = 2;
+/// 3: file versions and write tokens.
+pub const SCHEMA_VERSION: i32 = 3;
 
 const GROUP_COLUMNS: &str = "id, name, merkle_root, owner_commitment, key_epoch";
 
@@ -84,11 +110,14 @@ fn group_row(r: &tokio_postgres::Row) -> GroupRow {
     }
 }
 
+const FILE_COLUMNS: &str = "file_name, size, key_epoch, version";
+
 fn file_row(r: &tokio_postgres::Row) -> FileRow {
     FileRow {
         name: r.get(0),
         size: r.get(1),
         key_epoch: r.get(2),
+        version: r.get(3),
     }
 }
 
@@ -219,6 +248,12 @@ impl Database {
             -- Size (for the group quota) and key epoch of each file.
             ALTER TABLE file ADD COLUMN IF NOT EXISTS size BIGINT NOT NULL DEFAULT 0;
             ALTER TABLE file ADD COLUMN IF NOT EXISTS key_epoch INTEGER NOT NULL DEFAULT 0;
+
+            -- Version of each file (+1 on every replace; 0 = before versions)
+            -- and the hash of the write token needed to replace or delete it
+            -- (NULL for files from before tokens: any member may replace those).
+            ALTER TABLE file ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE file ADD COLUMN IF NOT EXISTS write_token_hash TEXT;
             ",
         )
         .await?;
@@ -494,23 +529,110 @@ impl Database {
         Ok(())
     }
 
-    /// Adds or replaces a file entry.
-    pub async fn insert_file(
-        &self,
-        file_name: &str,
-        group_id: i32,
-        size: i64,
-        key_epoch: i32,
-    ) -> DbResult<()> {
-        self.client()
+    /// Number of members of a group.
+    pub async fn member_count(&self, group_id: i32) -> DbResult<usize> {
+        let row = self
+            .client()
             .await?
-            .execute(
-                "INSERT INTO file (file_name, group_id, size, key_epoch) VALUES ($1, $2, $3, $4)
-                 ON CONFLICT (group_id, file_name)
-                 DO UPDATE SET size = EXCLUDED.size, key_epoch = EXCLUDED.key_epoch",
-                &[&file_name, &group_id, &size, &key_epoch],
+            .query_one(
+                "SELECT COUNT(*) FROM group_member WHERE group_id = $1",
+                &[&group_id],
             )
             .await?;
+        Ok(row.get::<_, i64>(0) as usize)
+    }
+
+    /// Adds a file, or replaces one, all in one transaction with the group's
+    /// row locked, so concurrent uploads can't get past the quota or skip a
+    /// version:
+    ///
+    /// - the group must still be at `file.key_epoch`;
+    /// - a new file must be version 1; a replacement, the current version + 1,
+    ///   with the current write token (unless the file predates tokens);
+    /// - the group's files, with this one, must fit in `max_group_bytes`.
+    ///
+    /// `store` puts the content on disk; it runs before the commit, so if it
+    /// fails nothing is recorded.
+    pub async fn put_file<F, Fut>(
+        &self,
+        group_id: i32,
+        file: &NewFile<'_>,
+        max_group_bytes: i64,
+        store: F,
+    ) -> DbResult<()>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = std::io::Result<()>>,
+    {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        let epoch: i32 = tx
+            .query_opt(
+                "SELECT key_epoch FROM group_ WHERE id = $1 FOR UPDATE",
+                &[&group_id],
+            )
+            .await?
+            .ok_or(DbError::Conflict)?
+            .get(0);
+        if epoch != file.key_epoch {
+            return Err(DbError::Conflict);
+        }
+
+        let current = tx
+            .query_opt(
+                "SELECT version, write_token_hash FROM file
+                 WHERE group_id = $1 AND file_name = $2",
+                &[&group_id, &file.name],
+            )
+            .await?;
+        match current {
+            None if file.version != 1 => return Err(DbError::StaleVersion),
+            None => {}
+            Some(row) => {
+                let version: i32 = row.get(0);
+                let token_hash: Option<String> = row.get(1);
+                if file.version != version + 1 {
+                    return Err(DbError::StaleVersion);
+                }
+                if let Some(hash) = token_hash
+                    && file.write_token.map(common::write_token_hash).as_deref()
+                        != Some(hash.as_str())
+                {
+                    return Err(DbError::WrongWriteToken);
+                }
+            }
+        }
+
+        let used: i64 = tx
+            .query_one(
+                "SELECT COALESCE(SUM(size), 0)::BIGINT FROM file
+                 WHERE group_id = $1 AND file_name <> $2",
+                &[&group_id, &file.name],
+            )
+            .await?
+            .get(0);
+        if used + file.size > max_group_bytes {
+            return Err(DbError::QuotaExceeded);
+        }
+
+        tx.execute(
+            "INSERT INTO file (file_name, group_id, size, key_epoch, version, write_token_hash)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             ON CONFLICT (group_id, file_name) DO UPDATE SET
+                size = EXCLUDED.size, key_epoch = EXCLUDED.key_epoch,
+                version = EXCLUDED.version, write_token_hash = EXCLUDED.write_token_hash",
+            &[
+                &file.name,
+                &group_id,
+                &file.size,
+                &file.key_epoch,
+                &file.version,
+                &file.write_token_hash,
+            ],
+        )
+        .await?;
+        store().await.map_err(DbError::Io)?;
+        tx.commit().await?;
         Ok(())
     }
 
@@ -519,25 +641,47 @@ impl Database {
             .client()
             .await?
             .query_opt(
-                "SELECT file_name, size, key_epoch FROM file
-                 WHERE group_id = $1 AND file_name = $2",
+                &format!("SELECT {FILE_COLUMNS} FROM file WHERE group_id = $1 AND file_name = $2"),
                 &[&group_id, &file_name],
             )
             .await?;
         Ok(row.as_ref().map(file_row))
     }
 
-    /// Returns `false` if there was no such file.
-    pub async fn delete_file(&self, group_id: i32, file_name: &str) -> DbResult<bool> {
-        let deleted = self
-            .client()
-            .await?
-            .execute(
-                "DELETE FROM file WHERE group_id = $1 AND file_name = $2",
+    /// Deletes a file. With `write_token`, it must be the file's (files from
+    /// before tokens accept any); without it, the caller must already have
+    /// proved to be the group owner. Returns `false` if there was no such file.
+    pub async fn delete_file(
+        &self,
+        group_id: i32,
+        file_name: &str,
+        write_token: Option<&str>,
+    ) -> DbResult<bool> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        let Some(row) = tx
+            .query_opt(
+                "SELECT write_token_hash FROM file
+                 WHERE group_id = $1 AND file_name = $2 FOR UPDATE",
                 &[&group_id, &file_name],
             )
-            .await?;
-        Ok(deleted == 1)
+            .await?
+        else {
+            return Ok(false);
+        };
+        let token_hash: Option<String> = row.get(0);
+        if let (Some(token), Some(hash)) = (write_token, token_hash)
+            && common::write_token_hash(token) != hash
+        {
+            return Err(DbError::WrongWriteToken);
+        }
+        tx.execute(
+            "DELETE FROM file WHERE group_id = $1 AND file_name = $2",
+            &[&group_id, &file_name],
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(true)
     }
 
     pub async fn get_files_per_group(&self, group_id: i32) -> DbResult<Vec<FileRow>> {
@@ -545,24 +689,21 @@ impl Database {
             .client()
             .await?
             .query(
-                "SELECT file_name, size, key_epoch FROM file
-                 WHERE group_id = $1 ORDER BY file_name",
+                &format!("SELECT {FILE_COLUMNS} FROM file WHERE group_id = $1 ORDER BY file_name"),
                 &[&group_id],
             )
             .await?;
         Ok(rows.iter().map(file_row).collect())
     }
 
-    /// Bytes used by a group's files, not counting `except` (a file about to
-    /// be overwritten).
-    pub async fn group_usage(&self, group_id: i32, except: &str) -> DbResult<i64> {
+    /// Bytes used by a group's files.
+    pub async fn group_usage(&self, group_id: i32) -> DbResult<i64> {
         let row = self
             .client()
             .await?
             .query_one(
-                "SELECT COALESCE(SUM(size), 0)::BIGINT FROM file
-                 WHERE group_id = $1 AND file_name <> $2",
-                &[&group_id, &except],
+                "SELECT COALESCE(SUM(size), 0)::BIGINT FROM file WHERE group_id = $1",
+                &[&group_id],
             )
             .await?;
         Ok(row.get(0))

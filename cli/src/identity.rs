@@ -95,14 +95,16 @@ impl Store {
     }
 }
 
+/// Makes a file readable only by its owner (on Unix; on Windows the files
+/// live in the user profile, which only the user can read by default).
 #[cfg(unix)]
-fn restrict_permissions(path: &std::path::Path) {
+pub(crate) fn restrict_permissions(path: &std::path::Path) {
     use std::os::unix::fs::PermissionsExt;
     let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
 }
 
 #[cfg(not(unix))]
-fn restrict_permissions(_: &std::path::Path) {}
+pub(crate) fn restrict_permissions(_: &std::path::Path) {}
 
 impl IdentityUser {
     /// Loads the stored identity, or creates and stores a new one.

@@ -4,7 +4,7 @@
 use semaphore::group::Group as SemaphoreGroup;
 use semaphore::identity::Identity;
 use server::config::Config;
-use server::database::{Database, DbError};
+use server::database::{Database, DbError, NewFile};
 use server::error::AppError;
 use server::group;
 
@@ -32,6 +32,22 @@ async fn db() -> Database {
         .await
         .expect("Failed to create database tables");
     db
+}
+
+fn new_file<'a>(name: &'a str, size: i64, version: i32, token_hash: &'a str) -> NewFile<'a> {
+    NewFile {
+        name,
+        size,
+        key_epoch: 0,
+        version,
+        write_token_hash: token_hash,
+        write_token: None,
+    }
+}
+
+/// A `store` step that always works.
+async fn ok() -> std::io::Result<()> {
+    Ok(())
 }
 
 // ---------- no database needed ----------
@@ -141,7 +157,9 @@ async fn files_survive_root_change() {
     let owner = commitment(&unique("owner"));
     let id = group::create_group(&db, "G", &owner, None).await.unwrap();
 
-    db.insert_file("notes.txt", id, 4, 0).await.unwrap();
+    db.put_file(id, &new_file("notes.txt", 4, 1, "h"), i64::MAX, ok)
+        .await
+        .unwrap();
     group::add_member(&db, id, &owner, &commitment(&unique("carol")), &[])
         .await
         .unwrap();
@@ -276,17 +294,88 @@ async fn stale_root_is_a_conflict() {
 }
 
 #[tokio::test]
-async fn files_track_size_and_can_be_deleted() {
+async fn files_need_the_next_version_and_the_write_token() {
     let db = db().await;
     let owner = commitment(&unique("owner"));
     let id = group::create_group(&db, "G", &owner, None).await.unwrap();
-    db.insert_file("a", id, 10, 0).await.unwrap();
-    db.insert_file("b", id, 5, 0).await.unwrap();
-    db.insert_file("a", id, 7, 1).await.unwrap(); // overwrite
-    assert_eq!(db.group_usage(id, "").await.unwrap(), 12);
-    assert_eq!(db.group_usage(id, "a").await.unwrap(), 5);
-    assert_eq!(db.get_file(id, "a").await.unwrap().unwrap().key_epoch, 1);
-    assert!(db.delete_file(id, "a").await.unwrap());
-    assert!(!db.delete_file(id, "a").await.unwrap());
+    let mine = common::write_token_hash("my-token");
+
+    // A new file starts at version 1.
+    assert!(matches!(
+        db.put_file(id, &new_file("a", 10, 2, &mine), i64::MAX, ok)
+            .await,
+        Err(DbError::StaleVersion)
+    ));
+    db.put_file(id, &new_file("a", 10, 1, &mine), i64::MAX, ok)
+        .await
+        .unwrap();
+    db.put_file(id, &new_file("b", 5, 1, &mine), i64::MAX, ok)
+        .await
+        .unwrap();
+
+    // Replacing it needs version 2 and the token.
+    let mut v2 = new_file("a", 7, 2, &mine);
+    assert!(matches!(
+        db.put_file(id, &v2, i64::MAX, ok).await,
+        Err(DbError::WrongWriteToken)
+    ));
+    v2.write_token = Some("someone-elses-token");
+    assert!(matches!(
+        db.put_file(id, &v2, i64::MAX, ok).await,
+        Err(DbError::WrongWriteToken)
+    ));
+    v2.write_token = Some("my-token");
+    db.put_file(id, &v2, i64::MAX, ok).await.unwrap();
+    // The same version twice is stale.
+    assert!(matches!(
+        db.put_file(id, &v2, i64::MAX, ok).await,
+        Err(DbError::StaleVersion)
+    ));
+
+    assert_eq!(db.group_usage(id).await.unwrap(), 12);
+    assert_eq!(db.get_file(id, "a").await.unwrap().unwrap().version, 2);
+
+    // Quota: replacing "a" (7 bytes) with 9 needs 14 in total.
+    let mut v3 = new_file("a", 9, 3, &mine);
+    v3.write_token = Some("my-token");
+    assert!(matches!(
+        db.put_file(id, &v3, 13, ok).await,
+        Err(DbError::QuotaExceeded)
+    ));
+    db.put_file(id, &v3, 14, ok).await.unwrap();
+
+    // If storing the content fails, nothing is recorded.
+    let mut v4 = new_file("a", 1, 4, &mine);
+    v4.write_token = Some("my-token");
+    let failing = || async { Err(std::io::Error::other("disk full")) };
+    assert!(matches!(
+        db.put_file(id, &v4, i64::MAX, failing).await,
+        Err(DbError::Io(_))
+    ));
+    assert_eq!(db.get_file(id, "a").await.unwrap().unwrap().version, 3);
+
+    // Deleting needs the token too (or no token: the owner, checked by the API).
+    assert!(matches!(
+        db.delete_file(id, "a", Some("wrong")).await,
+        Err(DbError::WrongWriteToken)
+    ));
+    assert!(db.delete_file(id, "a", Some("my-token")).await.unwrap());
+    assert!(!db.delete_file(id, "a", Some("my-token")).await.unwrap());
+    assert!(db.delete_file(id, "b", None).await.unwrap());
     assert!(db.get_file(id, "a").await.unwrap().is_none());
+}
+
+#[test]
+fn tree_depth_matches_semaphore() {
+    for n in 1..=40usize {
+        let leaves: Vec<_> = (0..n)
+            .map(|i| group::commitment_to_element(&(i + 1).to_string()).unwrap())
+            .collect();
+        let tree = SemaphoreGroup::new(&leaves).unwrap();
+        assert_eq!(
+            common::tree_depth(n),
+            (tree.depth() as u16).max(1),
+            "{n} members"
+        );
+    }
 }

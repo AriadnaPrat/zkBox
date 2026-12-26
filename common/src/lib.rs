@@ -107,11 +107,46 @@ pub fn list_files_message(group_id: i32) -> String {
     digest32(format!("zkbox:list-files:{group_id}").as_bytes())
 }
 
-/// Message proving a member wants to upload this file with this
-/// (already encrypted) content, encrypted with the key of `key_epoch`.
-pub fn upload_message(group_id: i32, file_name: &str, key_epoch: i32, content: &[u8]) -> String {
+/// Message proving a member wants to upload this (already encrypted)
+/// content as `version` of the file, encrypted with the key of `key_epoch`
+/// and protected by the write token whose hash is `write_token_hash`.
+pub fn upload_message(
+    group_id: i32,
+    file_name: &str,
+    key_epoch: i32,
+    version: i32,
+    write_token_hash: &str,
+    content: &[u8],
+) -> String {
     let content_hash = hex::encode(Sha256::digest(content));
-    digest32(format!("zkbox:put:{group_id}:{file_name}:{key_epoch}:{content_hash}").as_bytes())
+    digest32(
+        format!(
+            "zkbox:put:{group_id}:{file_name}:{key_epoch}:{version}:{write_token_hash}:{content_hash}"
+        )
+        .as_bytes(),
+    )
+}
+
+/// Hash of a file's write token, as the server stores it (hex SHA-256).
+///
+/// Whoever uploads a file picks a random secret *write token* and sends only
+/// its hash. Replacing or deleting the file later needs the token itself, so
+/// other members can't tamper with it, and the token says nothing about who
+/// the uploader is.
+pub fn write_token_hash(token: &str) -> String {
+    hex::encode(Sha256::digest(
+        format!("zkbox-write-token:{token}").as_bytes(),
+    ))
+}
+
+/// Depth of the Semaphore tree of a group with `members` leaves, as used in
+/// proofs (never below 1).
+pub fn tree_depth(members: usize) -> u16 {
+    let mut depth = 0u16;
+    while (1usize << depth) < members {
+        depth += 1;
+    }
+    depth.max(1)
 }
 
 /// Message proving a member wants to download this file.
@@ -124,16 +159,29 @@ pub fn delete_file_message(group_id: i32, file_name: &str) -> String {
     digest32(format!("zkbox:delete:{group_id}:{file_name}").as_bytes())
 }
 
-/// Checks that a file name is safe to store on disk
-/// (no paths, no `..`, no unusual characters).
+/// Checks that a file name is safe to store on disk on any system
+/// (no paths, no `..`, no unusual characters, nothing Windows treats specially).
 pub fn is_valid_file_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 128
-        && name != "."
-        && name != ".."
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ' '))
+        // Windows ignores leading/trailing spaces and trailing dots, which
+        // would make two different names the same file (and covers "." / "..").
+        && !name.starts_with(' ')
+        && !name.ends_with(' ')
+        && !name.ends_with('.')
+        && !is_reserved_on_windows(name)
+}
+
+/// `CON`, `NUL`, `COM1`... are devices on Windows, with any extension.
+fn is_reserved_on_windows(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem.as_bytes()[3].is_ascii_digit())
 }
 
 // ---------------------------------------------------------------------------
@@ -256,14 +304,24 @@ pub struct FileEntry {
     /// Size of the encrypted content, in bytes.
     pub size: i64,
     pub key_epoch: i32,
+    /// 1 for a new file, +1 every time it is replaced (0: uploaded before
+    /// versions existed).
+    pub version: i32,
 }
 
-/// `POST /groups/{id}/files`: a member uploads a file.
+/// `POST /groups/{id}/files`: a member uploads a new file, or replaces one.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UploadFileRequest {
     pub name: String,
     /// Epoch of the key the content is encrypted with (the current one).
     pub key_epoch: i32,
+    /// Must be the current version + 1 (1 for a new file). It is also
+    /// authenticated by the encryption, so the server can't change it.
+    pub version: i32,
+    /// Hash of the write token that will protect this file (see [`write_token_hash`]).
+    pub write_token_hash: String,
+    /// To replace a file: its current write token.
+    pub write_token: Option<String>,
     /// Base64 of the encrypted content.
     pub content: String,
     pub proof: String,
@@ -276,10 +334,13 @@ pub struct DownloadFileRequest {
     pub proof: String,
 }
 
-/// `POST /groups/{id}/files/delete`: a member deletes a file.
+/// `POST /groups/{id}/files/delete`: deletes a file. Either the uploader,
+/// with a member proof plus the file's `write_token`, or the group owner,
+/// with an identity proof of the owner and no token.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeleteFileRequest {
     pub name: String,
+    pub write_token: Option<String>,
     pub proof: String,
 }
 
@@ -287,6 +348,7 @@ pub struct DeleteFileRequest {
 pub struct FileContent {
     pub name: String,
     pub key_epoch: i32,
+    pub version: i32,
     /// Base64 of the encrypted content.
     pub content: String,
 }
@@ -318,8 +380,16 @@ mod tests {
             add_member_message(1, "m", &[wk(0, "k2")])
         );
         assert_ne!(
-            upload_message(1, "a", 0, b"x"),
-            upload_message(1, "a", 1, b"x")
+            upload_message(1, "a", 0, 1, "h", b"x"),
+            upload_message(1, "a", 1, 1, "h", b"x")
+        );
+        assert_ne!(
+            upload_message(1, "a", 0, 1, "h", b"x"),
+            upload_message(1, "a", 0, 2, "h", b"x")
+        );
+        assert_ne!(
+            upload_message(1, "a", 0, 1, "h", b"x"),
+            upload_message(1, "a", 0, 1, "i", b"x")
         );
         let keys = [MemberKey {
             member: "a".into(),
@@ -349,5 +419,31 @@ mod tests {
         assert!(!is_valid_file_name("../etc/passwd"));
         assert!(!is_valid_file_name("a/b"));
         assert!(!is_valid_file_name(".."));
+        assert!(!is_valid_file_name("."));
+        // Windows device names and names Windows would silently change.
+        assert!(!is_valid_file_name("CON"));
+        assert!(!is_valid_file_name("nul.txt"));
+        assert!(!is_valid_file_name("com1.log"));
+        assert!(is_valid_file_name("computer.txt"));
+        assert!(!is_valid_file_name("a."));
+        assert!(!is_valid_file_name(" a"));
+        assert!(!is_valid_file_name("a "));
+    }
+
+    #[test]
+    fn tree_depths() {
+        assert_eq!(tree_depth(1), 1);
+        assert_eq!(tree_depth(2), 1);
+        assert_eq!(tree_depth(3), 2);
+        assert_eq!(tree_depth(4), 2);
+        assert_eq!(tree_depth(5), 3);
+        assert_eq!(tree_depth(1024), 10);
+    }
+
+    #[test]
+    fn write_tokens_hash_deterministically() {
+        assert_eq!(write_token_hash("t"), write_token_hash("t"));
+        assert_ne!(write_token_hash("t"), write_token_hash("u"));
+        assert_eq!(write_token_hash("t").len(), 64);
     }
 }

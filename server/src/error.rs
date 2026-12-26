@@ -24,6 +24,12 @@ pub enum AppError {
     /// The group changed (another member was added or removed) while this
     /// request was being processed. The client should fetch it and retry.
     Conflict,
+    /// The upload isn't the next version of the file: someone replaced it
+    /// meanwhile. The client should list the files again.
+    StaleVersion,
+    /// Replacing or deleting a file without its write token
+    /// (only its uploader, or the group owner for deleting, can).
+    NotYourFile,
     /// The Semaphore proof is malformed, doesn't match the request or doesn't verify.
     InvalidProof(String),
     /// The proof's nullifier was already used (replayed proof).
@@ -49,6 +55,12 @@ impl From<DbError> for AppError {
     fn from(e: DbError) -> Self {
         match e {
             DbError::Conflict => AppError::Conflict,
+            DbError::StaleVersion => AppError::StaleVersion,
+            DbError::WrongWriteToken => AppError::NotYourFile,
+            DbError::QuotaExceeded => {
+                AppError::TooLarge("the group is over its storage quota".into())
+            }
+            DbError::Io(e) => AppError::Io(e),
             e => AppError::Db(e),
         }
     }
@@ -73,6 +85,14 @@ impl fmt::Display for AppError {
             AppError::AlreadyMember => write!(f, "identity is already a member"),
             AppError::NotMember => write!(f, "identity is not a member of this group"),
             // Same wording as a stale proof, so clients refetch and retry.
+            AppError::StaleVersion => write!(
+                f,
+                "the file changed meanwhile: refresh the file list and try again"
+            ),
+            AppError::NotYourFile => write!(
+                f,
+                "only whoever uploaded this file can replace it (or the group owner delete it)"
+            ),
             AppError::Conflict => write!(
                 f,
                 "the group changed meanwhile (another Merkle root), try again"
@@ -95,7 +115,10 @@ impl IntoResponse for AppError {
             AppError::InvalidCommitment(_) | AppError::BadRequest(_) => StatusCode::BAD_REQUEST,
             AppError::NotFound(_) | AppError::UnknownIdentity(_) => StatusCode::NOT_FOUND,
             AppError::NotOwner => StatusCode::FORBIDDEN,
-            AppError::AlreadyMember | AppError::Conflict => StatusCode::CONFLICT,
+            AppError::AlreadyMember | AppError::Conflict | AppError::StaleVersion => {
+                StatusCode::CONFLICT
+            }
+            AppError::NotYourFile => StatusCode::FORBIDDEN,
             AppError::NotMember => StatusCode::NOT_FOUND,
             AppError::InvalidProof(_) => StatusCode::UNAUTHORIZED,
             AppError::ProofReused => StatusCode::CONFLICT,

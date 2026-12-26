@@ -126,28 +126,37 @@ pub fn unwrap_group_key(
         .map_err(|_| anyhow!("bad wrapped key"))
 }
 
-/// Encrypts a file for a group. The group and name are authenticated, so the
-/// server can't swap one file for another.
+/// Authenticated data of a file: its group, name and version, so the server
+/// can't swap one file for another, nor pass an old version off as a new one.
+/// (Version 0, from before versions existed, keeps the old format.)
+fn file_aad(group_id: i32, name: &str, version: i32) -> String {
+    if version == 0 {
+        format!("zkbox-file:{group_id}:{name}")
+    } else {
+        format!("zkbox-file:{group_id}:{name}:v{version}")
+    }
+}
+
+/// Encrypts `version` of a file for a group.
 pub fn encrypt_file(
     key: &GroupKey,
     group_id: i32,
     name: &str,
+    version: i32,
     plaintext: &[u8],
 ) -> Result<Vec<u8>> {
-    seal(
-        key,
-        plaintext,
-        format!("zkbox-file:{group_id}:{name}").as_bytes(),
-    )
+    seal(key, plaintext, file_aad(group_id, name, version).as_bytes())
 }
 
-pub fn decrypt_file(key: &GroupKey, group_id: i32, name: &str, blob: &[u8]) -> Result<Vec<u8>> {
-    open(
-        key,
-        blob,
-        format!("zkbox-file:{group_id}:{name}").as_bytes(),
-    )
-    .map_err(|_| anyhow!("cannot decrypt '{name}': wrong key or the file was tampered with"))
+pub fn decrypt_file(
+    key: &GroupKey,
+    group_id: i32,
+    name: &str,
+    version: i32,
+    blob: &[u8],
+) -> Result<Vec<u8>> {
+    open(key, blob, file_aad(group_id, name, version).as_bytes())
+        .map_err(|_| anyhow!("cannot decrypt '{name}': wrong key or the file was tampered with"))
 }
 
 /// nonce ‖ ciphertext
@@ -218,11 +227,13 @@ mod tests {
     #[test]
     fn files_roundtrip_and_are_bound_to_their_name() {
         let gk = new_group_key();
-        let blob = encrypt_file(&gk, 1, "a.txt", b"hola").unwrap();
+        let blob = encrypt_file(&gk, 1, "a.txt", 3, b"hola").unwrap();
         assert_ne!(&blob[NONCE_LEN..], b"hola");
-        assert_eq!(decrypt_file(&gk, 1, "a.txt", &blob).unwrap(), b"hola");
-        assert!(decrypt_file(&gk, 1, "b.txt", &blob).is_err());
-        assert!(decrypt_file(&gk, 2, "a.txt", &blob).is_err());
-        assert!(decrypt_file(&new_group_key(), 1, "a.txt", &blob).is_err());
+        assert_eq!(decrypt_file(&gk, 1, "a.txt", 3, &blob).unwrap(), b"hola");
+        assert!(decrypt_file(&gk, 1, "b.txt", 3, &blob).is_err());
+        assert!(decrypt_file(&gk, 2, "a.txt", 3, &blob).is_err());
+        // The server can't relabel an old version as a newer one.
+        assert!(decrypt_file(&gk, 1, "a.txt", 4, &blob).is_err());
+        assert!(decrypt_file(&new_group_key(), 1, "a.txt", 3, &blob).is_err());
     }
 }

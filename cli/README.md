@@ -12,6 +12,7 @@ and how it works.
 | [`crypto`](src/crypto.rs) | Group keys, Diffie-Hellman key wrapping on Baby Jubjub, and file encryption. |
 | [`api`](src/api.rs) | HTTP client for the server, with optional custom CA for HTTPS. |
 | [`session`](src/session.rs) | Every user action (create group, add / remove member, upload, download, delete...) with its proofs and encryption. |
+| [`state`](src/state.rs) | What the CLI knows without trusting the server: verified owners, members you added, write tokens, versions seen. |
 | [`tui`](src/tui/mod.rs) | The terminal interface ([ratatui](https://ratatui.rs)). |
 | [`file`](src/file.rs) | Reading local files to upload and saving downloads. |
 

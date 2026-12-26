@@ -175,12 +175,19 @@ Anyone who has the secret can act as you: never send it to anyone.
 |------------|------|
 | Home       | `1` my groups · `2` groups I was added to · `3` create group · `q` quit |
 | Group list | `↑↓` move · `Enter` open · `r` refresh · `Esc` back |
-| Group      | `Tab` switch between files and members · `↑↓` move · `r` refresh · `Esc` back |
-| ↳ files    | `d` download · `u` upload · `x` delete (any member) |
+| Group      | `Tab` switch between files and members · `↑↓` move · `v` verify the owner · `r` refresh · `Esc` back |
+| ↳ files    | `d` download · `u` upload (or replace one of yours) · `x` delete (yours, or any if you're the owner) |
 | ↳ members  | `a` add member · `x` remove member (owner only) |
 
-To join a group, start the CLI once (so your public key is published) and give the owner the
-*commitment* shown on your home screen; they add you with `a`.
+To join a group, you and the owner **exchange commitments** (the number on each home screen),
+over a channel you trust: in person, a message you know is theirs...
+
+1. Start the CLI once, so your public key is published, and give the owner your commitment.
+   They add you with `a`.
+2. Open the group and press `v`, then paste the owner's commitment. Until you do, the CLI won't
+   use the group's key: otherwise a lying server could pose as the owner, hand you a key it
+   knows, and read everything you upload.
+
 Downloads are decrypted and saved to `Downloads/zkbox/<group_id>/`.
 
 ### How the ZK proofs are used
@@ -210,6 +217,13 @@ Each group is a Semaphore Merkle tree whose leaves are its members' *commitments
   tree, so their proofs stop working, and files uploaded from then on use a key they never get.
   Each file remembers the epoch it was encrypted with, so older files stay readable; members
   added later receive the keys of every epoch.
+- **Only the uploader can replace a file.** When you upload, the CLI picks a random secret
+  *write token* and sends only its hash; replacing or deleting the file later needs the token,
+  which only your CLI has. It says nothing about who you are. The group owner can also delete
+  any file. (Files from before tokens existed can be replaced by any member.)
+- **Files have versions.** Each upload is version 1, 2, 3... and the version is authenticated by
+  the encryption. The CLI remembers the newest version it has seen of each file, so a server
+  handing out an older one is caught.
 - The server still sees file **names**, sizes and when they change.
 
 See [cli/src/crypto.rs](cli/src/crypto.rs) for the details.
@@ -248,15 +262,18 @@ Commitments, public keys and roots are decimal strings. `proof` is the JSON from
 | POST | `/groups/query` | `{"commitment", "proof"}` (identity proof) | groups the caller is in |
 | POST | `/groups/{id}/members` | `{"commitment", "wrapped_keys": [{"epoch", "key"}, ...], "proof"}` (owner's identity proof) | updated group |
 | POST | `/groups/{id}/members/remove` | `{"commitment", "new_epoch", "wrapped_keys": [{"member", "key"}, ...], "proof"}` (owner's identity proof) | updated group |
-| POST | `/groups/{id}/files/list` | `{"proof"}` (member proof) | `[{"name", "size", "key_epoch"}, ...]` |
-| POST | `/groups/{id}/files` | `{"name", "key_epoch", "content" (base64 ciphertext), "proof"}` (member proof) | `201` |
-| POST | `/groups/{id}/files/download` | `{"name", "proof"}` (member proof) | `{"name", "key_epoch", "content" (base64 ciphertext)}` |
-| POST | `/groups/{id}/files/delete` | `{"name", "proof"}` (member proof) | `204` |
+| POST | `/groups/{id}/files/list` | `{"proof"}` (member proof) | `[{"name", "size", "key_epoch", "version"}, ...]` |
+| POST | `/groups/{id}/files` | `{"name", "key_epoch", "version", "write_token_hash", "write_token"` (to replace) `, "content"` (base64 ciphertext) `, "proof"}` (member proof) | `201` |
+| POST | `/groups/{id}/files/download` | `{"name", "proof"}` (member proof) | `{"name", "key_epoch", "version", "content" (base64 ciphertext)}` |
+| POST | `/groups/{id}/files/delete` | `{"name", "write_token", "proof"}` (member proof), or `{"name", "proof"}` (owner's identity proof) | `204` |
+
+Every proof must be for a tree of the group's exact depth (1 for identity proofs).
 
 A group is `{"id", "name", "merkle_root", "owner_commitment", "members", "key_epoch", "my_wrapped_keys"}`.
 
-Error codes: `400` malformed request · `401` invalid proof · `403` not the owner · `404` not found ·
-`409` proof already used, duplicate member, or the group changed meanwhile (fetch it and retry) ·
+Error codes: `400` malformed request · `401` invalid proof · `403` not the owner, or not your file ·
+`404` not found · `409` proof already used, duplicate member, or the group or file changed meanwhile
+(fetch it and retry) ·
 `413` file too large or group over its quota · `429` too many requests.
 
 ### Server settings
@@ -295,14 +312,22 @@ zkBox is a learning project and hasn't been audited. What it protects against, a
 - tell which member uploaded or downloaded a file;
 - act for someone without their secret (every action needs a proof);
 - replay a proof, or reuse it for another action or file;
-- swap files or public keys without the clients noticing.
+- swap files or public keys without the clients noticing;
+- pose as the owner of a group you joined (you verify the owner yourself), or slip an identity of
+  its own into a group you own (your CLI only shares keys with the members it added);
+- pass an old version of a file off as new to someone who has seen the newer one;
+- make itself download zkeys of other sizes (proofs must match the group's tree depth).
 
 **The server can still:**
 - see file names and sizes, when they change, group names and member lists
   (commitments are pseudonymous, but stable);
 - see which identity lists its own groups, and the IP address of every request
   (use HTTPS, and Tor or a VPN if that matters);
-- refuse requests, delete files or hand out stale data (availability isn't protected).
+- refuse requests, delete files, or hand out old data to a client that hasn't seen the newer one
+  (availability isn't protected).
+
+**Members can still** upload new files with misleading names: the write token protects each file,
+not the names nobody has used yet.
 
 **Removing a member doesn't erase what they already had:** they keep the keys of the epochs they
 were in, so anything they downloaded (or a copy of the old ciphertext) stays readable to them.
@@ -313,6 +338,12 @@ Only files uploaded after their removal are out of their reach. Re-upload a file
 - invitations: you have to pass your commitment to the owner by hand;
 - on systems without a credential store (e.g. WSL) the identity secret is stored unencrypted
   in `~/.config/zkbox/` (readable only by your user). Back it up with `identity export`;
+- what the CLI knows on its own (verified owners, members you added, write tokens, versions seen)
+  lives in `<config dir>/zkbox/state-*.json`. It isn't part of `identity export`: on a new machine
+  you verify the owners again, and can't replace the files you uploaded from the old one (the
+  owner can still delete them);
+- the identity key is used both for the Semaphore proofs and for the key exchange. That's
+  deliberate: it lets anyone check that a public key belongs to a commitment;
 - if the group changes (a member is added or removed) while someone is uploading, the Merkle root
   changes and the upload is rejected; the CLI fetches the group and retries once.
 

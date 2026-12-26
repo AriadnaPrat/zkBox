@@ -57,7 +57,7 @@ To browse the data with a GUI, [pgAdmin](https://www.pgadmin.org/download/) or
 | `group_` | Groups: name, owner commitment, current Merkle root and current key epoch. |
 | `group_member` | Tree leaves of each group, in order (`leaf_index` 0, 1, 2...; renumbered when a member is removed). |
 | `group_key` | Each group key (one per epoch) wrapped for each member. The server can't open them. |
-| `file` | File names, sizes and key epochs per group. The encrypted contents live on disk, in `FILES_DIR`. |
+| `file` | File names, sizes, key epochs, versions and write-token hashes per group. The encrypted contents live on disk, in `FILES_DIR`. |
 | `used_nullifier` | Nullifiers of every accepted proof, so none can be used twice. |
 | `zkbox_schema` | Version of the schema. The server upgrades older databases on start. |
 

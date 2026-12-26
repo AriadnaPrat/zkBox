@@ -163,32 +163,19 @@ impl Api {
         )
     }
 
-    /// `content` must already be encrypted, with the key of `key_epoch`.
-    pub fn upload(
-        &self,
-        id: i32,
-        name: &str,
-        key_epoch: i32,
-        content: &[u8],
-        proof: String,
-    ) -> Result<()> {
-        let req = UploadFileRequest {
-            name: name.into(),
-            key_epoch,
-            content: BASE64.encode(content),
-            proof,
-        };
+    /// The content in `req` must already be encrypted.
+    pub fn upload(&self, id: i32, req: &UploadFileRequest) -> Result<()> {
         check(
             self.http
                 .post(self.url(&format!("/groups/{id}/files")))
-                .json(&req)
+                .json(req)
                 .send()?,
         )?;
         Ok(())
     }
 
-    /// Returns the key epoch and the encrypted content.
-    pub fn download(&self, id: i32, name: &str, proof: String) -> Result<(i32, Vec<u8>)> {
+    /// Returns the file with its content still encrypted (and base64-decoded).
+    pub fn download(&self, id: i32, name: &str, proof: String) -> Result<(FileContent, Vec<u8>)> {
         let req = DownloadFileRequest {
             name: name.into(),
             proof,
@@ -199,12 +186,21 @@ impl Api {
                 .json(&req)
                 .send()?,
         )?;
-        Ok((file.key_epoch, BASE64.decode(file.content)?))
+        let blob = BASE64.decode(&file.content)?;
+        Ok((file, blob))
     }
 
-    pub fn delete_file(&self, id: i32, name: &str, proof: String) -> Result<()> {
+    /// `write_token` for the uploader; `None` for the owner (with an owner proof).
+    pub fn delete_file(
+        &self,
+        id: i32,
+        name: &str,
+        write_token: Option<String>,
+        proof: String,
+    ) -> Result<()> {
         let req = DeleteFileRequest {
             name: name.into(),
+            write_token,
             proof,
         };
         check(

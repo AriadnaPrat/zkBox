@@ -7,6 +7,7 @@ pub mod crypto;
 pub mod file;
 pub mod identity;
 pub mod session;
+pub mod state;
 pub mod tui;
 pub mod zk;
 

@@ -7,7 +7,9 @@
 //! | `MAX_GROUP_BYTES`      | 500 MiB  | Total size of a group's files           |
 //! | `RATE_LIMIT_PER_MINUTE`| 120      | Requests per minute from one IP (0: off)|
 //!
-//! The rate limit is per IP address of the TCP connection. Behind a reverse
+//! The rate limit is per IP address of the TCP connection; for IPv6, per
+//! /64 network, since anyone with an IPv6 connection usually gets a whole
+//! /64 and could otherwise use a fresh address for every request. Behind a reverse
 //! proxy every request comes from the proxy, so limit there instead (and set
 //! `RATE_LIMIT_PER_MINUTE=0`).
 
@@ -71,6 +73,7 @@ impl RateLimiter {
         if self.per_minute == 0 {
             return true;
         }
+        let ip = client_key(ip);
         let now = Instant::now();
         let mut windows = self.windows.lock().unwrap_or_else(|e| e.into_inner());
         if windows.len() > 10_000 {
@@ -84,6 +87,21 @@ impl RateLimiter {
         }
         *count += 1;
         *count <= self.per_minute
+    }
+}
+
+/// What a client is counted by: its IPv4 address (also when it comes as an
+/// IPv4-mapped IPv6 address), or its IPv6 /64 network.
+fn client_key(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V4(_) => ip,
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => IpAddr::V4(v4),
+            None => {
+                let s = v6.segments();
+                IpAddr::V6(std::net::Ipv6Addr::new(s[0], s[1], s[2], s[3], 0, 0, 0, 0))
+            }
+        },
     }
 }
 
@@ -124,6 +142,24 @@ mod tests {
         assert!(limiter.allow(a));
         assert!(!limiter.allow(a));
         assert!(limiter.allow(b));
+    }
+
+    #[test]
+    fn ipv6_counts_per_64() {
+        let limiter = RateLimiter::new(2);
+        let a: IpAddr = "2001:db8:1:2::1".parse().unwrap();
+        let b: IpAddr = "2001:db8:1:2:ffff::9".parse().unwrap(); // same /64
+        let c: IpAddr = "2001:db8:1:3::1".parse().unwrap(); // another /64
+        assert!(limiter.allow(a));
+        assert!(limiter.allow(b));
+        assert!(!limiter.allow(a));
+        assert!(limiter.allow(c));
+        // An IPv4-mapped address counts as the IPv4 address.
+        let v4: IpAddr = "10.0.0.7".parse().unwrap();
+        let mapped: IpAddr = "::ffff:10.0.0.7".parse().unwrap();
+        assert!(limiter.allow(v4));
+        assert!(limiter.allow(mapped));
+        assert!(!limiter.allow(v4));
     }
 
     #[test]

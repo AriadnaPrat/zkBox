@@ -33,7 +33,7 @@ pub async fn register_identity(
     check_coordinate(&req.public_key.y)?;
 
     let message = common::register_identity_message(&req.commitment, &req.public_key);
-    proof::verify_and_burn(&state.db, &req.proof, &req.commitment, &message).await?;
+    proof::verify_and_burn(&state.db, &req.proof, &req.commitment, 1, &message).await?;
 
     let db = &state.db;
     db.set_public_key(&req.commitment, &req.public_key.x, &req.public_key.y)

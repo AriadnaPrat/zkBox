@@ -41,6 +41,7 @@ pub enum InputPurpose {
     GroupName,
     MemberCommitment,
     UploadPath,
+    OwnerCommitment,
 }
 
 /// Which list of the group screen has the cursor.
@@ -78,6 +79,7 @@ enum Action {
     Download(String),
     DeleteFile(String),
     RemoveMember(String),
+    VerifyOwner(String),
 }
 
 pub struct App {
@@ -105,7 +107,7 @@ impl App {
     /// Loads the identity and publishes its public key if needed
     /// (the first time, this downloads a zkey and generates a proof).
     pub fn new() -> anyhow::Result<Self> {
-        let session = Session::new(IdentityUser::new(), Api::from_env()?);
+        let session = Session::new(IdentityUser::new(), Api::from_env()?)?;
         let mut status = match session.ensure_registered() {
             Ok(()) => format!("Connected to {}", session.api.base()),
             Err(e) => format!("Could not connect to {}: {e:#}", session.api.base()),
@@ -150,6 +152,13 @@ impl App {
         self.status = message.to_string();
         self.busy = true;
         self.pending = Some(action);
+    }
+
+    /// False for a joined group whose owner you haven't checked yet.
+    pub fn owner_verified(&self) -> bool {
+        self.current
+            .as_ref()
+            .is_some_and(|g| self.session.owner_verified(g))
     }
 
     pub fn is_owner(&self) -> bool {

@@ -78,6 +78,9 @@ impl App {
                     self.prompt(InputPurpose::MemberCommitment)
                 }
                 KeyCode::Char('u') => self.prompt(InputPurpose::UploadPath),
+                KeyCode::Char('v') if !self.owner_verified() => {
+                    self.prompt(InputPurpose::OwnerCommitment)
+                }
                 KeyCode::Char('d') => {
                     if let Some(name) = self.selected_file() {
                         self.queue(
@@ -151,6 +154,9 @@ impl App {
                             Action::Upload(PathBuf::from(value.trim_matches('"'))),
                             "Encrypting, generating ZK proof and uploading...",
                         ),
+                        InputPurpose::OwnerCommitment => {
+                            (Action::VerifyOwner(value), "Checking the owner...")
+                        }
                     };
                     self.queue(action, msg);
                 }

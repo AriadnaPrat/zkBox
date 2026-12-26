@@ -23,18 +23,42 @@ impl FileStore {
         Ok(self.dir.join(group_id.to_string()).join(file_name))
     }
 
-    pub async fn save(
+    /// Writes `content` to a temporary file in `<FILES_DIR>/.staging`.
+    /// [`Self::commit`] then moves it there in one step, so a reader never
+    /// sees half a file, and a failed upload leaves the old version intact.
+    pub async fn stage(
         &self,
         group_id: i32,
         file_name: &str,
         content: &[u8],
-    ) -> Result<(), AppError> {
+    ) -> Result<PathBuf, AppError> {
         let path = self.path_for(group_id, file_name)?;
         if let Some(dir) = path.parent() {
             tokio::fs::create_dir_all(dir).await?;
         }
-        tokio::fs::write(path, content).await?;
-        Ok(())
+        // Group directories are numbers, so `.staging` can't clash with one.
+        let staging = self.dir.join(".staging");
+        tokio::fs::create_dir_all(&staging).await?;
+        let tmp = staging.join(hex::encode(rand::random::<[u8; 16]>()));
+        tokio::fs::write(&tmp, content).await?;
+        Ok(tmp)
+    }
+
+    pub async fn commit(
+        &self,
+        staged: &std::path::Path,
+        group_id: i32,
+        file_name: &str,
+    ) -> std::io::Result<()> {
+        let path = self
+            .path_for(group_id, file_name)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e.to_string()))?;
+        tokio::fs::rename(staged, path).await
+    }
+
+    /// Removes a staged file that won't be committed.
+    pub async fn discard(&self, staged: &std::path::Path) {
+        let _ = tokio::fs::remove_file(staged).await;
     }
 
     pub async fn load(&self, group_id: i32, file_name: &str) -> Result<Vec<u8>, AppError> {

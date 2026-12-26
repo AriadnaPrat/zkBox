@@ -1094,6 +1094,7 @@ dependencies = [
  "reqwest",
  "semaphore-protocol",
  "serde",
+ "serde_json",
  "sha2 0.10.9",
 ]
 
@@ -4451,6 +4452,8 @@ dependencies = [
  "common",
  "deadpool-postgres",
  "dotenv",
+ "hex",
+ "rand 0.10.4",
  "rustls",
  "semaphore-protocol",
  "serde",

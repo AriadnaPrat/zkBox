@@ -63,7 +63,7 @@ pub async fn create_group(
     check_wrapped_key(&req.wrapped_key)?;
 
     let message = common::create_group_message(name, &req.wrapped_key);
-    proof::verify_and_burn(&state.db, &req.proof, &req.owner_commitment, &message).await?;
+    proof::verify_and_burn(&state.db, &req.proof, &req.owner_commitment, 1, &message).await?;
 
     let db = &state.db;
     let id = group::create_group(db, name, &req.owner_commitment, Some(&req.wrapped_key)).await?;
@@ -81,7 +81,7 @@ pub async fn query_groups(
 ) -> Result<Json<Vec<GroupInfo>>, AppError> {
     commitment_to_element(&req.commitment)?;
     let message = common::query_groups_message(&req.commitment);
-    proof::verify_and_burn(&state.db, &req.proof, &req.commitment, &message).await?;
+    proof::verify_and_burn(&state.db, &req.proof, &req.commitment, 1, &message).await?;
 
     let db = &state.db;
     let rows = db.get_groups_with_member(&req.commitment).await?;
@@ -119,7 +119,7 @@ pub async fn add_member(
     }
 
     let message = common::add_member_message(id, &req.commitment, &req.wrapped_keys);
-    proof::verify_and_burn(db, &req.proof, &group.owner_commitment, &message).await?;
+    proof::verify_and_burn(db, &req.proof, &group.owner_commitment, 1, &message).await?;
 
     db.insert_identity(&req.commitment).await?;
     let keys: Vec<(i32, String)> = req
@@ -151,7 +151,7 @@ pub async fn remove_member(
 
     let message =
         common::remove_member_message(id, &req.commitment, req.new_epoch, &req.wrapped_keys);
-    proof::verify_and_burn(db, &req.proof, &group.owner_commitment, &message).await?;
+    proof::verify_and_burn(db, &req.proof, &group.owner_commitment, 1, &message).await?;
 
     let keys: Vec<(String, String)> = req
         .wrapped_keys

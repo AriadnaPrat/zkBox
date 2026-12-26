@@ -18,6 +18,7 @@ impl App {
             Action::Upload(path) => self.upload(&path),
             Action::Download(name) => self.download(&name),
             Action::DeleteFile(name) => self.delete_file(&name),
+            Action::VerifyOwner(owner) => self.verify_owner(&owner),
             Action::RemoveMember(m) => self.remove_member(&m),
         };
         if let Err(e) = result {
@@ -65,7 +66,13 @@ impl App {
         self.files = files;
         self.file_sel = self.file_sel.min(self.files.len().saturating_sub(1));
         self.member_sel = self.member_sel.min(group.members.len().saturating_sub(1));
-        self.status = format!("Group #{}: {}", group.id, group.name);
+        self.status = if self.session.owner_verified(&group) {
+            format!("Group #{}: {}", group.id, group.name)
+        } else {
+            "You haven't verified who owns this group yet: ask the owner for their \
+             commitment and press v"
+                .into()
+        };
         self.current = Some(group);
         self.screen = Screen::Group;
         Ok(())
@@ -98,12 +105,15 @@ impl App {
     fn upload(&mut self, path: &std::path::Path) -> anyhow::Result<()> {
         let (name, content) = file::read_for_upload(path)?;
         let group = self.current_group()?;
-        let (group, ()) = self.fresh_on_stale_root(group, |s, g| s.upload(g, &name, &content))?;
+        let current = self.files.iter().find(|f| f.name == name).cloned();
+        let (group, version) =
+            self.fresh_on_stale_root(group, |s, g| s.upload(g, &name, &content, current.as_ref()))?;
         // Same size as the server stores: nonce + ciphertext + tag.
         let entry = FileEntry {
             name: name.clone(),
             size: content.len() as i64 + 40,
             key_epoch: group.key_epoch,
+            version,
         };
         match self.files.iter_mut().find(|f| f.name == name) {
             Some(f) => *f = entry,
@@ -123,6 +133,13 @@ impl App {
         let saved = file::save_download(group.id, name, &content)?;
         self.current = Some(group);
         self.status = format!("Saved to {}", saved.display());
+        Ok(())
+    }
+
+    fn verify_owner(&mut self, owner: &str) -> anyhow::Result<()> {
+        let group = self.current_group()?;
+        self.session.verify_owner(&group, owner)?;
+        self.status = "Owner verified: you can now use this group's files".into();
         Ok(())
     }
 
