@@ -67,6 +67,11 @@ zkBox/
 - PostgreSQL: the easiest way is [Docker Desktop](https://www.docker.com/products/docker-desktop/)
   (keep it open while you use it). To use a PostgreSQL installed on your machine instead,
   see [DATABASE.md](DATABASE.md).
+
+> **Build times.** `semaphore-protocol` is heavy: the first build takes several minutes. After that,
+> only your own crates rebuild. Dependencies are always compiled optimized (see `Cargo.toml`), so
+> proofs are fast even with plain `cargo run`. On WSL, keep the repo inside the Linux filesystem
+> (e.g. `~/zkBox`), not under `/mnt/c`: reading files there is much slower.
 ### 1. Set up the environment variables
 
 ```bash
