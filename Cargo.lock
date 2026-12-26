@@ -1089,7 +1089,7 @@ dependencies = [
  "gag",
  "hex",
  "keyring",
- "rand 0.10.4",
+ "rand 0.10.5",
  "ratatui",
  "reqwest",
  "semaphore-protocol",
@@ -3547,7 +3547,7 @@ dependencies = [
  "hmac 0.13.0",
  "md-5",
  "memchr",
- "rand 0.10.4",
+ "rand 0.10.5",
  "sha2 0.11.2",
  "stringprep",
 ]
@@ -3639,7 +3639,7 @@ dependencies = [
  "chacha20 0.10.2",
  "core_detect",
  "num-traits",
- "rand 0.10.4",
+ "rand 0.10.5",
  "rand_xorshift",
  "regex-syntax",
  "unarray",
@@ -3757,9 +3757,9 @@ dependencies = [
 
 [[package]]
 name = "rand"
-version = "0.10.4"
+version = "0.10.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f6fa277c67e6ea590466f04c3fe82cb509f0864fe470643e5570de9514a9b11"
+checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
 dependencies = [
  "chacha20 0.10.2",
  "getrandom 0.4.3",
@@ -4453,7 +4453,7 @@ dependencies = [
  "deadpool-postgres",
  "dotenv",
  "hex",
- "rand 0.10.4",
+ "rand 0.10.5",
  "rustls",
  "semaphore-protocol",
  "serde",
@@ -4994,7 +4994,7 @@ dependencies = [
  "pin-project-lite",
  "postgres-protocol",
  "postgres-types",
- "rand 0.10.4",
+ "rand 0.10.5",
  "socket2",
  "tokio",
  "tokio-util",
