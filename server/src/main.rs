@@ -4,7 +4,7 @@ use server::{api, database::Database};
 async fn main() {
     let addr = std::env::var("API_ADDR").unwrap_or_else(|_| "127.0.0.1:3000".to_string());
 
-    let mut db = Database::new()
+    let db = Database::new()
         .await
         .expect("Unable to connect to the database");
     db.create_db()

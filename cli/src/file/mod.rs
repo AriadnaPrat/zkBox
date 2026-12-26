@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
-/// Biggest file we upload (the server accepts ~32 MB of base64).
-pub const MAX_UPLOAD_BYTES: u64 = 20 * 1024 * 1024;
+/// Biggest file we upload: the server's default `MAX_FILE_BYTES` (20 MiB)
+/// minus room for the encryption overhead (nonce + tag, 40 bytes).
+pub const MAX_UPLOAD_BYTES: u64 = 20 * 1024 * 1024 - 1024;
 
 /// Reads a local file and returns the name it will have in the group.
 pub fn read_for_upload(path: &Path) -> Result<(String, Vec<u8>)> {

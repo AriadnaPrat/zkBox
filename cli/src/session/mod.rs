@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use anyhow::{Context, Result, anyhow, bail};
-use common::GroupInfo;
+use common::{FileEntry, GroupInfo, MemberKey, WrappedKey};
 use semaphore::baby_jubjub::EdwardsAffine;
 
 use crate::api::Api;
@@ -15,8 +15,8 @@ use crate::zk;
 pub struct Session {
     pub identity: IdentityUser,
     pub api: Api,
-    /// Group keys already unwrapped, by group id.
-    keys: HashMap<i32, GroupKey>,
+    /// Group keys already unwrapped, by (group id, epoch).
+    keys: HashMap<(i32, i32), GroupKey>,
 }
 
 impl Session {
@@ -80,53 +80,99 @@ impl Session {
     pub fn create_group(&mut self, name: &str) -> Result<GroupInfo> {
         let key = crypto::new_group_key();
         let my_point = crypto::verified_point(&crypto::public_key(&self.identity), self.me())?;
-        let wrapped = crypto::wrap_group_key(&self.identity, self.me(), my_point, &key)?;
+        let wrapped = crypto::wrap_group_key(&self.identity, self.me(), my_point, 0, &key)?;
         let proof = zk::owner_proof(
             &self.identity,
             &common::create_group_message(name, &wrapped),
         )?;
         let group = self.api.create_group(name, self.me(), wrapped, proof)?;
-        self.keys.insert(group.id, key);
+        self.keys.insert((group.id, 0), key);
         Ok(group)
     }
 
-    /// The group key, unwrapped with our identity.
-    pub fn group_key(&mut self, group: &GroupInfo) -> Result<GroupKey> {
-        if let Some(key) = self.keys.get(&group.id) {
+    /// The group key of `epoch`, unwrapped with our identity.
+    pub fn group_key(&mut self, group: &GroupInfo, epoch: i32) -> Result<GroupKey> {
+        if let Some(key) = self.keys.get(&(group.id, epoch)) {
             return Ok(*key);
         }
-        let wrapped = group.my_wrapped_key.as_deref().ok_or_else(|| {
-            anyhow!("this group has no key for you (it was created before encryption)")
-        })?;
+        let wrapped = group
+            .my_wrapped_keys
+            .iter()
+            .find(|k| k.epoch == epoch)
+            .ok_or_else(|| {
+                anyhow!("you don't have the group key of epoch {epoch} (refresh the group with r)")
+            })?;
         let owner_point = self.point_of(&group.owner_commitment)?;
         let key = crypto::unwrap_group_key(
             &self.identity,
             &group.owner_commitment,
             owner_point,
-            wrapped,
+            epoch,
+            &wrapped.key,
         )
         .context("cannot unwrap the group key")?;
-        self.keys.insert(group.id, key);
+        self.keys.insert((group.id, epoch), key);
         Ok(key)
     }
 
-    /// Owner only: adds `member` and shares the group key with them.
+    /// Owner only: adds `member` and shares every group key so far with them.
     pub fn add_member(&mut self, group: &GroupInfo, member: &str) -> Result<GroupInfo> {
         if group.owner_commitment != self.me() {
             bail!("only the owner can add members");
         }
         zk::commitment_to_element(member)?;
-        let key = self.group_key(group)?;
         let member_point = self.point_of(member)?;
-        let wrapped = crypto::wrap_group_key(&self.identity, member, member_point, &key)?;
+        let mut wrapped_keys = Vec::new();
+        for epoch in 0..=group.key_epoch {
+            let key = self.group_key(group, epoch)?;
+            wrapped_keys.push(WrappedKey {
+                epoch,
+                key: crypto::wrap_group_key(&self.identity, member, member_point, epoch, &key)?,
+            });
+        }
         let proof = zk::owner_proof(
             &self.identity,
-            &common::add_member_message(group.id, member, &wrapped),
+            &common::add_member_message(group.id, member, &wrapped_keys),
         )?;
-        self.api.add_member(group.id, member, wrapped, proof)
+        self.api.add_member(group.id, member, wrapped_keys, proof)
     }
 
-    pub fn files(&self, group: &GroupInfo) -> Result<Vec<String>> {
+    /// Owner only: removes `member` and rotates the group key. The remaining
+    /// members get a new key (next epoch); files uploaded from now on are
+    /// encrypted with it, so the removed member can't read them even if they
+    /// got hold of the ciphertext.
+    pub fn remove_member(&mut self, group: &GroupInfo, member: &str) -> Result<GroupInfo> {
+        if group.owner_commitment != self.me() {
+            bail!("only the owner can remove members");
+        }
+        if member == self.me() {
+            bail!("the owner can't leave their own group");
+        }
+        if !group.members.iter().any(|m| m == member) {
+            bail!("that identity isn't a member of this group");
+        }
+        let new_epoch = group.key_epoch + 1;
+        let key = crypto::new_group_key();
+        let mut wrapped_keys = Vec::new();
+        for m in group.members.iter().filter(|m| *m != member) {
+            let point = self.point_of(m)?;
+            wrapped_keys.push(MemberKey {
+                member: m.clone(),
+                key: crypto::wrap_group_key(&self.identity, m, point, new_epoch, &key)?,
+            });
+        }
+        let proof = zk::owner_proof(
+            &self.identity,
+            &common::remove_member_message(group.id, member, new_epoch, &wrapped_keys),
+        )?;
+        let updated = self
+            .api
+            .remove_member(group.id, member, new_epoch, wrapped_keys, proof)?;
+        self.keys.insert((group.id, new_epoch), key);
+        Ok(updated)
+    }
+
+    pub fn files(&self, group: &GroupInfo) -> Result<Vec<FileEntry>> {
         let proof = zk::membership_proof(
             &self.identity,
             &group.members,
@@ -135,24 +181,36 @@ impl Session {
         self.api.list_files(group.id, proof)
     }
 
-    /// Encrypts and uploads a file.
+    /// Encrypts (with the current key) and uploads a file.
     pub fn upload(&mut self, group: &GroupInfo, name: &str, plaintext: &[u8]) -> Result<()> {
-        let key = self.group_key(group)?;
+        let epoch = group.key_epoch;
+        let key = self.group_key(group, epoch)?;
         let blob = crypto::encrypt_file(&key, group.id, name, plaintext)?;
-        let message = common::upload_message(group.id, name, &blob);
+        let message = common::upload_message(group.id, name, epoch, &blob);
         let proof = zk::membership_proof(&self.identity, &group.members, &message)?;
-        self.api.upload(group.id, name, &blob, proof)
+        self.api.upload(group.id, name, epoch, &blob, proof)
     }
 
-    /// Downloads and decrypts a file.
+    /// Downloads and decrypts a file (with the key of the epoch it was
+    /// uploaded in).
     pub fn download(&mut self, group: &GroupInfo, name: &str) -> Result<Vec<u8>> {
-        let key = self.group_key(group)?;
         let proof = zk::membership_proof(
             &self.identity,
             &group.members,
             &common::download_message(group.id, name),
         )?;
-        let blob = self.api.download(group.id, name, proof)?;
+        let (epoch, blob) = self.api.download(group.id, name, proof)?;
+        let key = self.group_key(group, epoch)?;
         crypto::decrypt_file(&key, group.id, name, &blob)
+    }
+
+    /// Any member can delete a file.
+    pub fn delete_file(&self, group: &GroupInfo, name: &str) -> Result<()> {
+        let proof = zk::membership_proof(
+            &self.identity,
+            &group.members,
+            &common::delete_file_message(group.id, name),
+        )?;
+        self.api.delete_file(group.id, name, proof)
     }
 }

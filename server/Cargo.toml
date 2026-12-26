@@ -9,6 +9,7 @@ authors.workspace = true
 common = { path = "../common" }
 dotenv = "0.15.0"
 tokio-postgres = "0.7"
+deadpool-postgres = "0.14"
 serde = { version = "1", features = ["derive"] }
 semaphore-protocol = { version = "0.1", features = ["serde"] }
 num-bigint = "0.5.1"

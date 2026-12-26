@@ -3,7 +3,10 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
-use common::{AddMemberRequest, CreateGroupRequest, GroupInfo, QueryGroupsRequest};
+use common::{
+    AddMemberRequest, CreateGroupRequest, GroupInfo, QueryGroupsRequest, RemoveMemberRequest,
+    WrappedKey,
+};
 
 use crate::api::{ApiError, AppState};
 use crate::database::{Database, GroupRow};
@@ -18,30 +21,36 @@ fn check_wrapped_key(k: &str) -> Result<(), GroupError> {
     Ok(())
 }
 
-/// The group as seen by `viewer` (members plus the viewer's wrapped key).
-async fn group_info(
-    db: &mut Database,
-    row: GroupRow,
-    viewer: &str,
-) -> Result<GroupInfo, GroupError> {
+/// The group as seen by `viewer` (members plus the viewer's wrapped keys).
+async fn group_info(db: &Database, row: GroupRow, viewer: &str) -> Result<GroupInfo, GroupError> {
     let members = db.get_members(row.id).await?;
-    let my_wrapped_key = db.get_wrapped_key(row.id, viewer).await?;
+    let my_wrapped_keys = db
+        .get_wrapped_keys(row.id, viewer)
+        .await?
+        .into_iter()
+        .map(|(epoch, key)| WrappedKey { epoch, key })
+        .collect();
     Ok(GroupInfo {
         id: row.id,
         name: row.name,
         merkle_root: row.merkle_root,
         owner_commitment: row.owner_commitment,
         members,
-        my_wrapped_key,
+        key_epoch: row.key_epoch,
+        my_wrapped_keys,
     })
 }
 
-async fn burn(db: &mut Database, nullifier: &str) -> Result<(), GroupError> {
+async fn burn(db: &Database, nullifier: &str) -> Result<(), GroupError> {
     if db.use_nullifier(nullifier).await? {
         Ok(())
     } else {
         Err(GroupError::ProofReused)
     }
+}
+
+async fn owner_of(db: &Database, id: i32) -> Result<GroupRow, GroupError> {
+    db.get_group(id).await?.ok_or(GroupError::NotFound(id))
 }
 
 /// `POST /groups`: creates a group. The proof must be made over a one-leaf
@@ -58,16 +67,14 @@ pub async fn create_group(
     commitment_to_element(&req.owner_commitment)?;
     check_wrapped_key(&req.wrapped_key)?;
 
-    // Verify without holding the DB lock (it takes a while), then burn the nullifier.
     let message = common::create_group_message(name, &req.wrapped_key);
     let nullifier = proof::verify_only(&req.proof, &req.owner_commitment, &message).await?;
 
-    let mut db = state.db.lock().await;
-    burn(&mut db, &nullifier).await?;
-    let id =
-        group::create_group(&mut db, name, &req.owner_commitment, Some(&req.wrapped_key)).await?;
-    let row = db.get_group(id).await?.ok_or(GroupError::NotFound(id))?;
-    let info = group_info(&mut db, row, &req.owner_commitment).await?;
+    let db = &state.db;
+    burn(db, &nullifier).await?;
+    let id = group::create_group(db, name, &req.owner_commitment, Some(&req.wrapped_key)).await?;
+    let row = owner_of(db, id).await?;
+    let info = group_info(db, row, &req.owner_commitment).await?;
     Ok((StatusCode::CREATED, Json(info)))
 }
 
@@ -82,40 +89,93 @@ pub async fn query_groups(
     let message = common::query_groups_message(&req.commitment);
     let nullifier = proof::verify_only(&req.proof, &req.commitment, &message).await?;
 
-    let mut db = state.db.lock().await;
-    burn(&mut db, &nullifier).await?;
+    let db = &state.db;
+    burn(db, &nullifier).await?;
     let rows = db.get_groups_with_member(&req.commitment).await?;
     let mut groups = Vec::with_capacity(rows.len());
     for row in rows {
-        groups.push(group_info(&mut db, row, &req.commitment).await?);
+        groups.push(group_info(db, row, &req.commitment).await?);
     }
     Ok(Json(groups))
 }
 
 /// `POST /groups/{id}/members`: only the owner (proved with a one-leaf proof)
-/// can add members.
+/// can add members. The new member gets every group key so far.
 pub async fn add_member(
     State(state): State<AppState>,
     Path(id): Path<i32>,
     Json(req): Json<AddMemberRequest>,
 ) -> Result<Json<GroupInfo>, ApiError> {
     commitment_to_element(&req.commitment)?;
-    check_wrapped_key(&req.wrapped_key)?;
-    let owner = {
-        let mut db = state.db.lock().await;
-        db.get_group(id)
-            .await?
-            .ok_or(GroupError::NotFound(id))?
-            .owner_commitment
-    };
+    let db = &state.db;
+    let group = owner_of(db, id).await?;
 
-    let message = common::add_member_message(id, &req.commitment, &req.wrapped_key);
-    let nullifier = proof::verify_only(&req.proof, &owner, &message).await?;
+    // One key per epoch, 0..=key_epoch, in order.
+    let epochs_ok = req.wrapped_keys.len() == group.key_epoch as usize + 1
+        && req
+            .wrapped_keys
+            .iter()
+            .enumerate()
+            .all(|(i, k)| k.epoch == i as i32);
+    if !epochs_ok {
+        // The group moved to another epoch since the client looked at it.
+        return Err(GroupError::Conflict.into());
+    }
+    for k in &req.wrapped_keys {
+        check_wrapped_key(&k.key)?;
+    }
 
-    let mut db = state.db.lock().await;
-    burn(&mut db, &nullifier).await?;
+    let message = common::add_member_message(id, &req.commitment, &req.wrapped_keys);
+    let nullifier = proof::verify_only(&req.proof, &group.owner_commitment, &message).await?;
+    burn(db, &nullifier).await?;
+
     db.insert_identity(&req.commitment).await?;
-    group::add_member(&mut db, id, &owner, &req.commitment, Some(&req.wrapped_key)).await?;
-    let row = db.get_group(id).await?.ok_or(GroupError::NotFound(id))?;
-    Ok(Json(group_info(&mut db, row, &owner).await?))
+    let keys: Vec<(i32, String)> = req
+        .wrapped_keys
+        .into_iter()
+        .map(|k| (k.epoch, k.key))
+        .collect();
+    group::add_member(db, id, &group.owner_commitment, &req.commitment, &keys).await?;
+    let row = owner_of(db, id).await?;
+    Ok(Json(group_info(db, row, &group.owner_commitment).await?))
+}
+
+/// `POST /groups/{id}/members/remove`: the owner removes a member and
+/// rotates the group key. The removed member is no longer a leaf of the tree,
+/// so their membership proofs stop working, and files uploaded from now on
+/// use a key they never get.
+pub async fn remove_member(
+    State(state): State<AppState>,
+    Path(id): Path<i32>,
+    Json(req): Json<RemoveMemberRequest>,
+) -> Result<Json<GroupInfo>, ApiError> {
+    commitment_to_element(&req.commitment)?;
+    for k in &req.wrapped_keys {
+        commitment_to_element(&k.member)?;
+        check_wrapped_key(&k.key)?;
+    }
+    let db = &state.db;
+    let group = owner_of(db, id).await?;
+
+    let message =
+        common::remove_member_message(id, &req.commitment, req.new_epoch, &req.wrapped_keys);
+    let nullifier = proof::verify_only(&req.proof, &group.owner_commitment, &message).await?;
+    burn(db, &nullifier).await?;
+
+    let keys: Vec<(String, String)> = req
+        .wrapped_keys
+        .into_iter()
+        .map(|k| (k.member, k.key))
+        .collect();
+    group::remove_member(
+        db,
+        id,
+        &group.owner_commitment,
+        &req.commitment,
+        req.new_epoch,
+        &keys,
+    )
+    .await?;
+    let row = owner_of(db, id).await?;
+    Ok(Json(group_info(db, row, &group.owner_commitment).await?))
 }

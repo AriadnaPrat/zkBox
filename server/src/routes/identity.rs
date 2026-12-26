@@ -34,7 +34,7 @@ pub async fn register_identity(
     let message = common::register_identity_message(&req.commitment, &req.public_key);
     let nullifier = proof::verify_only(&req.proof, &req.commitment, &message).await?;
 
-    let mut db = state.db.lock().await;
+    let db = &state.db;
     if !db.use_nullifier(&nullifier).await? {
         return Err(GroupError::ProofReused.into());
     }
@@ -59,8 +59,6 @@ pub async fn get_identity(
     commitment_to_element(&commitment)?;
     let key = state
         .db
-        .lock()
-        .await
         .get_public_key(&commitment)
         .await?
         .ok_or_else(|| GroupError::UnknownIdentity(commitment.clone()))?;

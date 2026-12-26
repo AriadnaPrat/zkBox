@@ -115,12 +115,12 @@ impl Api {
         &self,
         id: i32,
         commitment: &str,
-        wrapped_key: String,
+        wrapped_keys: Vec<WrappedKey>,
         proof: String,
     ) -> Result<GroupInfo> {
         let req = AddMemberRequest {
             commitment: commitment.into(),
-            wrapped_key,
+            wrapped_keys,
             proof,
         };
         json(
@@ -131,7 +131,29 @@ impl Api {
         )
     }
 
-    pub fn list_files(&self, id: i32, proof: String) -> Result<Vec<String>> {
+    pub fn remove_member(
+        &self,
+        id: i32,
+        commitment: &str,
+        new_epoch: i32,
+        wrapped_keys: Vec<MemberKey>,
+        proof: String,
+    ) -> Result<GroupInfo> {
+        let req = RemoveMemberRequest {
+            commitment: commitment.into(),
+            new_epoch,
+            wrapped_keys,
+            proof,
+        };
+        json(
+            self.http
+                .post(self.url(&format!("/groups/{id}/members/remove")))
+                .json(&req)
+                .send()?,
+        )
+    }
+
+    pub fn list_files(&self, id: i32, proof: String) -> Result<Vec<FileEntry>> {
         let req = ListFilesRequest { proof };
         json(
             self.http
@@ -141,10 +163,18 @@ impl Api {
         )
     }
 
-    /// `content` must already be encrypted.
-    pub fn upload(&self, id: i32, name: &str, content: &[u8], proof: String) -> Result<()> {
+    /// `content` must already be encrypted, with the key of `key_epoch`.
+    pub fn upload(
+        &self,
+        id: i32,
+        name: &str,
+        key_epoch: i32,
+        content: &[u8],
+        proof: String,
+    ) -> Result<()> {
         let req = UploadFileRequest {
             name: name.into(),
+            key_epoch,
             content: BASE64.encode(content),
             proof,
         };
@@ -157,8 +187,8 @@ impl Api {
         Ok(())
     }
 
-    /// Returns the encrypted content.
-    pub fn download(&self, id: i32, name: &str, proof: String) -> Result<Vec<u8>> {
+    /// Returns the key epoch and the encrypted content.
+    pub fn download(&self, id: i32, name: &str, proof: String) -> Result<(i32, Vec<u8>)> {
         let req = DownloadFileRequest {
             name: name.into(),
             proof,
@@ -169,7 +199,21 @@ impl Api {
                 .json(&req)
                 .send()?,
         )?;
-        Ok(BASE64.decode(file.content)?)
+        Ok((file.key_epoch, BASE64.decode(file.content)?))
+    }
+
+    pub fn delete_file(&self, id: i32, name: &str, proof: String) -> Result<()> {
+        let req = DeleteFileRequest {
+            name: name.into(),
+            proof,
+        };
+        check(
+            self.http
+                .post(self.url(&format!("/groups/{id}/files/delete")))
+                .json(&req)
+                .send()?,
+        )?;
+        Ok(())
     }
 
     fn url(&self, path: &str) -> String {

@@ -11,7 +11,7 @@ and how it works.
 | [`zk`](src/zk/mod.rs) | Generates the proofs: membership (anonymous, over a group's tree) and identity (one-leaf tree). |
 | [`crypto`](src/crypto/mod.rs) | Group keys, Diffie-Hellman key wrapping on Baby Jubjub, and file encryption. |
 | [`api`](src/api/mod.rs) | HTTP client for the server, with optional custom CA for HTTPS. |
-| [`session`](src/session/mod.rs) | Every user action (create group, add member, upload, download...) with its proofs and encryption. |
+| [`session`](src/session/mod.rs) | Every user action (create group, add / remove member, upload, download, delete...) with its proofs and encryption. |
 | [`tui`](src/tui/mod.rs) | The terminal interface ([ratatui](https://ratatui.rs)). |
 | [`file`](src/file/mod.rs) | Reading local files to upload and saving downloads. |
 

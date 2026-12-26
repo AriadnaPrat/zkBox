@@ -7,6 +7,8 @@ pub struct Config {
     pub password: String,
     pub name: String,
     pub port: u16,
+    /// `DB_POOL_SIZE`, default 16.
+    pub pool_size: usize,
 }
 
 impl Config {
@@ -17,7 +19,15 @@ impl Config {
             user: env::var("DB_USER")?,
             password: env::var("DB_PASSWORD")?,
             name: env::var("DB_NAME")?,
-            port: env::var("DB_PORT")?.parse().unwrap(), // Default to 5432 if not set
+            port: env::var("DB_PORT")
+                .ok()
+                .and_then(|p| p.parse().ok())
+                .unwrap_or(5432),
+            pool_size: env::var("DB_POOL_SIZE")
+                .ok()
+                .and_then(|p| p.parse().ok())
+                .filter(|&n| n > 0)
+                .unwrap_or(16),
         })
     }
 }

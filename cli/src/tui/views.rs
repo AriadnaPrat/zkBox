@@ -7,7 +7,7 @@ use ratatui::{
     widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap},
 };
 
-use super::{App, InputPurpose, ListKind, Screen};
+use super::{App, Confirm, InputPurpose, ListKind, Pane, Screen};
 
 pub fn draw(app: &App, frame: &mut Frame) {
     let [body, status] = Layout::default()
@@ -27,6 +27,10 @@ pub fn draw(app: &App, frame: &mut Frame) {
                 home(app, frame, body);
             }
             input(app, *purpose, frame, body);
+        }
+        Screen::Confirm(what) => {
+            group(app, frame, body);
+            confirm(what, frame, body);
         }
     }
 
@@ -151,9 +155,11 @@ fn group_list(app: &App, kind: ListKind, frame: &mut Frame, area: Rect) {
 
 fn group(app: &App, frame: &mut Frame, area: Rect) {
     let Some(g) = &app.current else { return };
-    let mut hints = vec![("↑↓", "Move"), ("d", "Download"), ("u", "Upload")];
-    if app.is_owner() {
-        hints.push(("a", "Add member"));
+    let mut hints = vec![("↑↓", "Move"), ("Tab", "Files/Members")];
+    match app.pane {
+        Pane::Files => hints.extend([("d", "Download"), ("u", "Upload"), ("x", "Delete")]),
+        Pane::Members if app.is_owner() => hints.extend([("a", "Add"), ("x", "Remove")]),
+        Pane::Members => {}
     }
     hints.extend([("r", "Refresh"), ("Esc", "Back")]);
 
@@ -166,7 +172,7 @@ fn group(app: &App, frame: &mut Frame, area: Rect) {
 
     let [info, lists] = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(4), Constraint::Min(3)])
+        .constraints([Constraint::Length(5), Constraint::Min(3)])
         .areas(inner);
     let [files_area, members_area] = Layout::default()
         .direction(Direction::Horizontal)
@@ -179,6 +185,10 @@ fn group(app: &App, frame: &mut Frame, area: Rect) {
         Paragraph::new(vec![
             Line::from(vec![Span::raw("Your role: "), Span::raw(role).bold()]),
             Line::from(vec![Span::raw("Merkle root: "), Span::raw(root).dim()]),
+            Line::from(vec![
+                Span::raw("Group key epoch: "),
+                Span::raw(g.key_epoch.to_string()).dim(),
+            ]),
         ])
         .wrap(Wrap { trim: true }),
         info,
@@ -189,13 +199,14 @@ fn group(app: &App, frame: &mut Frame, area: Rect) {
     } else {
         app.files
             .iter()
-            .map(|f| ListItem::new(f.as_str()))
+            .map(|f| ListItem::new(format!("{}  {}", f.name, size(f.size))))
             .collect()
     };
-    let mut state =
-        ListState::default().with_selected((!app.files.is_empty()).then_some(app.file_sel));
+    let files_focused = app.pane == Pane::Files;
+    let mut state = ListState::default()
+        .with_selected((files_focused && !app.files.is_empty()).then_some(app.file_sel));
     frame.render_stateful_widget(
-        highlight(List::new(files).block(Block::new().borders(Borders::ALL).title(" Files "))),
+        highlight(List::new(files).block(pane_block(" Files ", files_focused))),
         files_area,
         &mut state,
     );
@@ -214,9 +225,60 @@ fn group(app: &App, frame: &mut Frame, area: Rect) {
             ListItem::new(label)
         })
         .collect();
-    frame.render_widget(
-        List::new(members).block(Block::new().borders(Borders::ALL).title(" Members ")),
+    let members_focused = app.pane == Pane::Members;
+    let mut state = ListState::default().with_selected(members_focused.then_some(app.member_sel));
+    frame.render_stateful_widget(
+        highlight(List::new(members).block(pane_block(" Members ", members_focused))),
         members_area,
+        &mut state,
+    );
+}
+
+fn pane_block(title: &str, focused: bool) -> Block<'_> {
+    let block = Block::new().borders(Borders::ALL).title(title);
+    if focused {
+        block.border_style(Style::new().fg(Color::Cyan))
+    } else {
+        block
+    }
+}
+
+fn size(bytes: i64) -> String {
+    match bytes {
+        b if b < 1024 => format!("{b} B"),
+        b if b < 1024 * 1024 => format!("{:.1} KB", b as f64 / 1024.0),
+        b => format!("{:.1} MB", b as f64 / 1024.0 / 1024.0),
+    }
+}
+
+fn confirm(what: &Confirm, frame: &mut Frame, area: Rect) {
+    let (title, lines) = match what {
+        Confirm::DeleteFile(name) => (
+            " Delete file ",
+            vec![Line::from(format!(
+                "Delete '{name}' for every member of the group?"
+            ))],
+        ),
+        Confirm::RemoveMember(m) => (
+            " Remove member ",
+            vec![
+                Line::from(format!("Remove {} from the group?", short(m))),
+                Line::from(
+                    "They lose access, and a new group key is shared with the others.".dim(),
+                ),
+            ],
+        ),
+    };
+    let popup = centered(area, 70, 6);
+    frame.render_widget(Clear, popup);
+    let block = Block::bordered()
+        .title(Line::from(title.bold()))
+        .title_bottom(keys(&[("y", "Yes"), ("n", "No")]).centered())
+        .border_set(border::THICK)
+        .border_style(Style::new().fg(Color::Red));
+    frame.render_widget(
+        Paragraph::new(lines).wrap(Wrap { trim: true }).block(block),
+        popup,
     );
 }
 

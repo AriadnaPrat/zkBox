@@ -54,10 +54,12 @@ To browse the data with a GUI, [pgAdmin](https://www.pgadmin.org/download/) or
 | Table | What it holds |
 |-------|---------------|
 | `identity` | Identity commitments and their public keys. Private keys never reach the server. |
-| `group_` | Groups: name, owner commitment and current Merkle root. |
-| `group_member` | Tree leaves of each group, in order, with the group key wrapped for each member. |
-| `file` | File names per group. The encrypted contents live on disk, in `FILES_DIR`. |
+| `group_` | Groups: name, owner commitment, current Merkle root and current key epoch. |
+| `group_member` | Tree leaves of each group, in order (`leaf_index` 0, 1, 2...; renumbered when a member is removed). |
+| `group_key` | Each group key (one per epoch) wrapped for each member. The server can't open them. |
+| `file` | File names, sizes and key epochs per group. The encrypted contents live on disk, in `FILES_DIR`. |
 | `used_nullifier` | Nullifiers of every accepted proof, so none can be used twice. |
+| `zkbox_schema` | Version of the schema. The server upgrades older databases on start. |
 
 The schema is defined in [server/src/database/mod.rs](server/src/database/mod.rs).
 
@@ -71,7 +73,7 @@ docker compose down -v && docker compose up -d db
 
 # Local PostgreSQL
 psql -h localhost -U zkbox -d zkbox -c \
-  "DROP TABLE IF EXISTS used_nullifier, file, group_member, group_, identity CASCADE;"
+  "DROP TABLE IF EXISTS used_nullifier, file, group_key, group_member, group_, identity, zkbox_schema CASCADE;"
 ```
 
 Uploaded files are kept in `FILES_DIR` (default `data/files/`): delete that folder too.

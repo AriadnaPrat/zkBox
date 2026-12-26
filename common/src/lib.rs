@@ -51,10 +51,29 @@ pub fn create_group_message(name: &str, wrapped_key: &str) -> String {
     digest32(format!("zkbox:create-group:{name}:{wrapped_key}").as_bytes())
 }
 
-/// Message proving the group owner wants to add `member`
-/// (with the group key encrypted for them).
-pub fn add_member_message(group_id: i32, member: &str, wrapped_key: &str) -> String {
-    digest32(format!("zkbox:add-member:{group_id}:{member}:{wrapped_key}").as_bytes())
+/// Message proving the group owner wants to add `member`, with every
+/// group key (one per epoch) encrypted for them.
+pub fn add_member_message(group_id: i32, member: &str, keys: &[WrappedKey]) -> String {
+    let keys: String = keys
+        .iter()
+        .map(|k| format!("{}={};", k.epoch, k.key))
+        .collect();
+    digest32(format!("zkbox:add-member:{group_id}:{member}:{keys}").as_bytes())
+}
+
+/// Message proving the group owner wants to remove `member` and move the
+/// group to `new_epoch`, with the new key encrypted for each remaining member.
+pub fn remove_member_message(
+    group_id: i32,
+    member: &str,
+    new_epoch: i32,
+    keys: &[MemberKey],
+) -> String {
+    let keys: String = keys
+        .iter()
+        .map(|k| format!("{}={};", k.member, k.key))
+        .collect();
+    digest32(format!("zkbox:remove-member:{group_id}:{member}:{new_epoch}:{keys}").as_bytes())
 }
 
 /// Message proving a member wants to list the files of a group.
@@ -63,15 +82,20 @@ pub fn list_files_message(group_id: i32) -> String {
 }
 
 /// Message proving a member wants to upload this file with this
-/// (already encrypted) content.
-pub fn upload_message(group_id: i32, file_name: &str, content: &[u8]) -> String {
+/// (already encrypted) content, encrypted with the key of `key_epoch`.
+pub fn upload_message(group_id: i32, file_name: &str, key_epoch: i32, content: &[u8]) -> String {
     let content_hash = hex::encode(Sha256::digest(content));
-    digest32(format!("zkbox:put:{group_id}:{file_name}:{content_hash}").as_bytes())
+    digest32(format!("zkbox:put:{group_id}:{file_name}:{key_epoch}:{content_hash}").as_bytes())
 }
 
 /// Message proving a member wants to download this file.
 pub fn download_message(group_id: i32, file_name: &str) -> String {
     digest32(format!("zkbox:get:{group_id}:{file_name}").as_bytes())
+}
+
+/// Message proving a member wants to delete this file.
+pub fn delete_file_message(group_id: i32, file_name: &str) -> String {
+    digest32(format!("zkbox:delete:{group_id}:{file_name}").as_bytes())
 }
 
 /// Checks that a file name is safe to store on disk
@@ -99,6 +123,26 @@ pub struct PublicKey {
     pub y: String,
 }
 
+/// A group key encrypted for one member.
+///
+/// Group keys have **epochs**: the group starts at epoch 0, and every time
+/// the owner removes a member a new key (epoch + 1) is made for the members
+/// that remain. Files remember the epoch they were encrypted with, so older
+/// files stay readable with the older keys.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WrappedKey {
+    pub epoch: i32,
+    /// Hex of nonce ‖ ciphertext (see the cli's `crypto` module).
+    pub key: String,
+}
+
+/// The new group key encrypted for one of the remaining members.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MemberKey {
+    pub member: String,
+    pub key: String,
+}
+
 /// `POST /identity`: publishes the public key of an identity. The proof
 /// (one-leaf tree) shows the sender holds the identity, so nobody can
 /// register a wrong key for someone else's commitment.
@@ -123,7 +167,7 @@ pub struct IdentityInfo {
 pub struct CreateGroupRequest {
     pub name: String,
     pub owner_commitment: String,
-    /// Group key encrypted for the owner (see the cli's `crypto` module).
+    /// Group key (epoch 0) encrypted for the owner.
     pub wrapped_key: String,
     pub proof: String,
 }
@@ -141,8 +185,20 @@ pub struct QueryGroupsRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AddMemberRequest {
     pub commitment: String,
-    /// Group key encrypted for the new member.
-    pub wrapped_key: String,
+    /// Every group key, epochs `0..=key_epoch`, encrypted for the new member.
+    pub wrapped_keys: Vec<WrappedKey>,
+    pub proof: String,
+}
+
+/// `POST /groups/{id}/members/remove`: the owner removes a member and
+/// rotates the group key.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoveMemberRequest {
+    pub commitment: String,
+    /// Must be the group's current `key_epoch + 1`.
+    pub new_epoch: i32,
+    /// The new key, encrypted for every member that remains (owner included).
+    pub wrapped_keys: Vec<MemberKey>,
     pub proof: String,
 }
 
@@ -155,8 +211,10 @@ pub struct GroupInfo {
     pub owner_commitment: String,
     /// Member commitments, in tree leaf order.
     pub members: Vec<String>,
-    /// The group key encrypted for the member who asked.
-    pub my_wrapped_key: Option<String>,
+    /// Epoch of the key new files must be encrypted with.
+    pub key_epoch: i32,
+    /// The group keys encrypted for the member who asked, one per epoch.
+    pub my_wrapped_keys: Vec<WrappedKey>,
 }
 
 /// `POST /groups/{id}/files/list`: a member lists the files (membership proof).
@@ -165,10 +223,21 @@ pub struct ListFilesRequest {
     pub proof: String,
 }
 
+/// One file of a group.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FileEntry {
+    pub name: String,
+    /// Size of the encrypted content, in bytes.
+    pub size: i64,
+    pub key_epoch: i32,
+}
+
 /// `POST /groups/{id}/files`: a member uploads a file.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UploadFileRequest {
     pub name: String,
+    /// Epoch of the key the content is encrypted with (the current one).
+    pub key_epoch: i32,
     /// Base64 of the encrypted content.
     pub content: String,
     pub proof: String,
@@ -181,9 +250,17 @@ pub struct DownloadFileRequest {
     pub proof: String,
 }
 
+/// `POST /groups/{id}/files/delete`: a member deletes a file.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeleteFileRequest {
+    pub name: String,
+    pub proof: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FileContent {
     pub name: String,
+    pub key_epoch: i32,
     /// Base64 of the encrypted content.
     pub content: String,
 }
@@ -198,13 +275,33 @@ pub struct ErrorResponse {
 mod tests {
     use super::*;
 
+    fn wk(epoch: i32, key: &str) -> WrappedKey {
+        WrappedKey {
+            epoch,
+            key: key.into(),
+        }
+    }
+
     #[test]
     fn messages_fit_in_a_proof() {
         assert_eq!(create_group_message("g", "k").len(), 32);
         assert_ne!(download_message(1, "a"), download_message(2, "a"));
+        assert_ne!(download_message(1, "a"), delete_file_message(1, "a"));
         assert_ne!(
-            add_member_message(1, "m", "k1"),
-            add_member_message(1, "m", "k2")
+            add_member_message(1, "m", &[wk(0, "k1")]),
+            add_member_message(1, "m", &[wk(0, "k2")])
+        );
+        assert_ne!(
+            upload_message(1, "a", 0, b"x"),
+            upload_message(1, "a", 1, b"x")
+        );
+        let keys = [MemberKey {
+            member: "a".into(),
+            key: "k".into(),
+        }];
+        assert_ne!(
+            remove_member_message(1, "m", 1, &keys),
+            remove_member_message(1, "m", 2, &keys)
         );
     }
 

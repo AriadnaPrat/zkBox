@@ -3,8 +3,10 @@
 //! Screens:
 //! - Home: shows your identity commitment and the main menu.
 //! - Group list: groups you own, or groups you've been added to.
-//! - Group: members and files of one group; upload, download, add members.
+//! - Group: members and files of one group; upload, download and delete
+//!   files, add and remove members.
 //! - Input: one-line text prompt (group name, commitment, file path).
+//! - Confirm: yes/no question before deleting a file or removing a member.
 //!
 //! Slow operations (generating a ZK proof, network calls) are queued in
 //! `pending` and run right after a frame showing "working..." is drawn.
@@ -15,7 +17,7 @@ mod views;
 use std::io;
 use std::path::PathBuf;
 
-use common::GroupInfo;
+use common::{FileEntry, GroupInfo};
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
 use ratatui::DefaultTerminal;
 
@@ -37,12 +39,27 @@ pub enum InputPurpose {
     UploadPath,
 }
 
+/// Which list of the group screen has the cursor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pane {
+    Files,
+    Members,
+}
+
+/// A destructive action waiting for a yes/no.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Confirm {
+    DeleteFile(String),
+    RemoveMember(String),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Screen {
     Home,
     GroupList(ListKind),
     Group,
     Input(InputPurpose),
+    Confirm(Confirm),
 }
 
 /// A slow action waiting to run after the next frame.
@@ -55,6 +72,8 @@ enum Action {
     AddMember(String),
     Upload(PathBuf),
     Download(String),
+    DeleteFile(String),
+    RemoveMember(String),
 }
 
 pub struct App {
@@ -66,8 +85,10 @@ pub struct App {
     pub groups: Vec<GroupInfo>,
     pub group_sel: usize,
     pub current: Option<GroupInfo>,
-    pub files: Vec<String>,
+    pub files: Vec<FileEntry>,
     pub file_sel: usize,
+    pub member_sel: usize,
+    pub pane: Pane,
     pub input: String,
     pub status: String,
     pub busy: bool,
@@ -97,6 +118,8 @@ impl App {
             current: None,
             files: Vec::new(),
             file_sel: 0,
+            member_sel: 0,
+            pane: Pane::Files,
             input: String::new(),
             status,
             busy: false,
@@ -180,20 +203,73 @@ impl App {
                         _ => Screen::Home,
                     }
                 }
-                KeyCode::Up => self.file_sel = self.file_sel.saturating_sub(1),
-                KeyCode::Down if self.file_sel + 1 < self.files.len() => self.file_sel += 1,
+                KeyCode::Tab | KeyCode::Left | KeyCode::Right => {
+                    self.pane = match self.pane {
+                        Pane::Files => Pane::Members,
+                        Pane::Members => Pane::Files,
+                    }
+                }
+                KeyCode::Up => match self.pane {
+                    Pane::Files => self.file_sel = self.file_sel.saturating_sub(1),
+                    Pane::Members => self.member_sel = self.member_sel.saturating_sub(1),
+                },
+                KeyCode::Down => match self.pane {
+                    Pane::Files if self.file_sel + 1 < self.files.len() => self.file_sel += 1,
+                    Pane::Members if self.member_sel + 1 < self.member_count() => {
+                        self.member_sel += 1
+                    }
+                    _ => {}
+                },
                 KeyCode::Char('r') => self.queue(Action::RefreshGroup, "Refreshing..."),
                 KeyCode::Char('a') if self.is_owner() => {
                     self.prompt(InputPurpose::MemberCommitment)
                 }
                 KeyCode::Char('u') => self.prompt(InputPurpose::UploadPath),
                 KeyCode::Char('d') => {
-                    if let Some(name) = self.files.get(self.file_sel).cloned() {
+                    if let Some(name) = self.selected_file() {
                         self.queue(
                             Action::Download(name),
                             "Generating ZK proof and downloading...",
                         );
                     }
+                }
+                KeyCode::Char('x') | KeyCode::Delete => match self.pane {
+                    Pane::Files => {
+                        if let Some(name) = self.selected_file() {
+                            self.screen = Screen::Confirm(Confirm::DeleteFile(name));
+                        }
+                    }
+                    Pane::Members => {
+                        if let Some(m) = self.selected_member() {
+                            if !self.is_owner() {
+                                self.status = "Only the owner can remove members".into();
+                            } else if m == self.session.me() {
+                                self.status =
+                                    "You own this group: you can't remove yourself".into();
+                            } else {
+                                self.screen = Screen::Confirm(Confirm::RemoveMember(m));
+                            }
+                        }
+                    }
+                },
+                _ => {}
+            },
+            Screen::Confirm(what) => match key.code {
+                KeyCode::Char('y') | KeyCode::Char('Y') => {
+                    self.screen = Screen::Group;
+                    match what {
+                        Confirm::DeleteFile(name) => self.queue(
+                            Action::DeleteFile(name),
+                            "Generating ZK proof and deleting...",
+                        ),
+                        Confirm::RemoveMember(m) => self.queue(
+                            Action::RemoveMember(m),
+                            "Removing the member and rotating the group key...",
+                        ),
+                    }
+                }
+                KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
+                    self.screen = Screen::Group
                 }
                 _ => {}
             },
@@ -253,6 +329,8 @@ impl App {
             Action::AddMember(commitment) => self.add_member(&commitment),
             Action::Upload(path) => self.upload(&path),
             Action::Download(name) => self.download(&name),
+            Action::DeleteFile(name) => self.delete_file(&name),
+            Action::RemoveMember(m) => self.remove_member(&m),
         };
         if let Err(e) = result {
             self.status = format!("Error: {e:#}");
@@ -298,6 +376,7 @@ impl App {
         let (group, files) = self.fresh_on_stale_root(group, |s, g| s.files(g))?;
         self.files = files;
         self.file_sel = self.file_sel.min(self.files.len().saturating_sub(1));
+        self.member_sel = self.member_sel.min(group.members.len().saturating_sub(1));
         self.status = format!("Group #{}: {}", group.id, group.name);
         self.current = Some(group);
         self.screen = Screen::Group;
@@ -312,6 +391,8 @@ impl App {
         self.previous = Screen::Home;
         self.files.clear();
         self.file_sel = 0;
+        self.member_sel = 0;
+        self.pane = Pane::Files;
         self.current = Some(group);
         self.screen = Screen::Group;
         self.status = format!("Group '{name}' created with id {id}");
@@ -330,9 +411,18 @@ impl App {
         let (name, content) = file::read_for_upload(path)?;
         let group = self.current_group()?;
         let (group, ()) = self.fresh_on_stale_root(group, |s, g| s.upload(g, &name, &content))?;
-        if !self.files.contains(&name) {
-            self.files.push(name.clone());
-            self.files.sort();
+        // Same size as the server stores: nonce + ciphertext + tag.
+        let entry = FileEntry {
+            name: name.clone(),
+            size: content.len() as i64 + 40,
+            key_epoch: group.key_epoch,
+        };
+        match self.files.iter_mut().find(|f| f.name == name) {
+            Some(f) => *f = entry,
+            None => {
+                self.files.push(entry);
+                self.files.sort_by(|a, b| a.name.cmp(&b.name));
+            }
         }
         self.current = Some(group);
         self.status = format!("Uploaded '{name}' (encrypted)");
@@ -346,6 +436,43 @@ impl App {
         self.current = Some(group);
         self.status = format!("Saved to {}", saved.display());
         Ok(())
+    }
+
+    fn delete_file(&mut self, name: &str) -> anyhow::Result<()> {
+        let group = self.current_group()?;
+        let (group, ()) = self.fresh_on_stale_root(group, |s, g| s.delete_file(g, name))?;
+        self.files.retain(|f| f.name != name);
+        self.file_sel = self.file_sel.min(self.files.len().saturating_sub(1));
+        self.current = Some(group);
+        self.status = format!("Deleted '{name}'");
+        Ok(())
+    }
+
+    fn remove_member(&mut self, member: &str) -> anyhow::Result<()> {
+        let group = self.current_group()?;
+        let (_, updated) = self.fresh_on_stale_root(group, |s, g| s.remove_member(g, member))?;
+        self.member_sel = self.member_sel.min(updated.members.len().saturating_sub(1));
+        self.status = format!(
+            "Member removed. New group key (epoch {}) shared with the {} remaining member(s)",
+            updated.key_epoch,
+            updated.members.len()
+        );
+        self.current = Some(updated);
+        Ok(())
+    }
+
+    pub fn member_count(&self) -> usize {
+        self.current.as_ref().map_or(0, |g| g.members.len())
+    }
+
+    fn selected_file(&self) -> Option<String> {
+        self.files.get(self.file_sel).map(|f| f.name.clone())
+    }
+
+    fn selected_member(&self) -> Option<String> {
+        self.current
+            .as_ref()
+            .and_then(|g| g.members.get(self.member_sel).cloned())
     }
 
     /// Runs `action` with the group we have. If the server says the proof is

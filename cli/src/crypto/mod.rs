@@ -83,28 +83,43 @@ pub fn new_group_key() -> GroupKey {
     rand::random()
 }
 
-/// Owner side: wraps `group_key` for `member` (whose public key is `member_point`).
-/// The owner can wrap it for themselves by passing their own point.
+/// Authenticated data of a wrapped key: who it goes from and to, and its
+/// epoch, so the server can't hand a member another epoch's key in its place.
+/// (Epoch 0 keeps the format of the first version, so existing keys still open.)
+fn key_aad(owner: &str, member: &str, epoch: i32) -> String {
+    if epoch == 0 {
+        format!("zkbox-group-key:{owner}:{member}")
+    } else {
+        format!("zkbox-group-key:{owner}:{member}:{epoch}")
+    }
+}
+
+/// Owner side: wraps the group key of `epoch` for `member` (whose public key
+/// is `member_point`). The owner can wrap it for themselves by passing their
+/// own point.
 pub fn wrap_group_key(
     owner: &IdentityUser,
     member: &str,
     member_point: EdwardsAffine,
+    epoch: i32,
     group_key: &GroupKey,
 ) -> Result<String> {
     let kek = wrapping_key(owner, member_point, owner.get_commitment(), member);
-    let aad = format!("zkbox-group-key:{}:{member}", owner.get_commitment());
+    let aad = key_aad(owner.get_commitment(), member, epoch);
     Ok(hex::encode(seal(&kek, group_key, aad.as_bytes())?))
 }
 
-/// Member side: recovers the group key from what the owner wrapped for them.
+/// Member side: recovers the group key of `epoch` from what the owner wrapped
+/// for them.
 pub fn unwrap_group_key(
     member: &IdentityUser,
     owner: &str,
     owner_point: EdwardsAffine,
+    epoch: i32,
     wrapped: &str,
 ) -> Result<GroupKey> {
     let kek = wrapping_key(member, owner_point, owner, member.get_commitment());
-    let aad = format!("zkbox-group-key:{owner}:{}", member.get_commitment());
+    let aad = key_aad(owner, member.get_commitment(), epoch);
     let blob = hex::decode(wrapped).map_err(|_| anyhow!("bad wrapped key"))?;
     open(&kek, &blob, aad.as_bytes())?
         .try_into()
@@ -169,20 +184,28 @@ mod tests {
         let member_pt = verified_point(&public_key(&member), member.get_commitment()).unwrap();
 
         let gk = new_group_key();
-        let wrapped = wrap_group_key(&owner, member.get_commitment(), member_pt, &gk).unwrap();
-        let got = unwrap_group_key(&member, owner.get_commitment(), owner_pt, &wrapped).unwrap();
+        let wrapped = wrap_group_key(&owner, member.get_commitment(), member_pt, 0, &gk).unwrap();
+        let got = unwrap_group_key(&member, owner.get_commitment(), owner_pt, 0, &wrapped).unwrap();
         assert_eq!(got, gk);
 
         // The owner can wrap it for themselves too.
-        let mine = wrap_group_key(&owner, owner.get_commitment(), owner_pt, &gk).unwrap();
+        let mine = wrap_group_key(&owner, owner.get_commitment(), owner_pt, 0, &gk).unwrap();
         assert_eq!(
-            unwrap_group_key(&owner, owner.get_commitment(), owner_pt, &mine).unwrap(),
+            unwrap_group_key(&owner, owner.get_commitment(), owner_pt, 0, &mine).unwrap(),
             gk
         );
 
         // Someone else can't unwrap it.
         let eve = IdentityUser::from_secret("eve-secret");
-        assert!(unwrap_group_key(&eve, owner.get_commitment(), owner_pt, &wrapped).is_err());
+        assert!(unwrap_group_key(&eve, owner.get_commitment(), owner_pt, 0, &wrapped).is_err());
+
+        // A key wrapped for one epoch doesn't open as another one.
+        let e2 = wrap_group_key(&owner, member.get_commitment(), member_pt, 2, &gk).unwrap();
+        assert!(unwrap_group_key(&member, owner.get_commitment(), owner_pt, 1, &e2).is_err());
+        assert_eq!(
+            unwrap_group_key(&member, owner.get_commitment(), owner_pt, 2, &e2).unwrap(),
+            gk
+        );
     }
 
     #[test]

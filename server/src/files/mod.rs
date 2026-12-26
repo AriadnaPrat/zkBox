@@ -37,3 +37,12 @@ pub async fn load(group_id: i32, file_name: &str) -> Result<Vec<u8>, GroupError>
         Err(e) => Err(e.into()),
     }
 }
+
+/// Deletes a stored file (no error if it was already gone).
+pub async fn remove(group_id: i32, file_name: &str) -> Result<(), GroupError> {
+    let path = path_for(group_id, file_name)?;
+    match tokio::fs::remove_file(path).await {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
+    }
+}

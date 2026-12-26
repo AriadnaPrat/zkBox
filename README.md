@@ -154,13 +154,30 @@ user=alice cargo run -p cli
 user=bob   cargo run -p cli
 ```
 
+#### Backing up your identity
+
+Your identity *is* your access: if you lose its secret, you lose your groups. To keep a copy, or
+to use the same identity on another machine:
+
+```bash
+cargo run -p cli -- identity export   # prints the secret: keep it in a password manager
+cargo run -p cli -- identity import   # on the other machine: paste it when asked
+cargo run -p cli -- identity show     # prints your commitment
+```
+
+`import` reads the secret from the keyboard (not from the command line, so it doesn't end up in
+your shell history) and refuses to replace a different identity unless you add `--force`.
+Anyone who has the secret can act as you: never send it to anyone.
+
 ### Usage
 
 | Screen     | Keys |
 |------------|------|
 | Home       | `1` my groups · `2` groups I was added to · `3` create group · `q` quit |
 | Group list | `↑↓` move · `Enter` open · `r` refresh · `Esc` back |
-| Group      | `↑↓` select file · `d` download · `u` upload · `a` add member (owner only) · `r` refresh · `Esc` back |
+| Group      | `Tab` switch between files and members · `↑↓` move · `r` refresh · `Esc` back |
+| ↳ files    | `d` download · `u` upload · `x` delete (any member) |
+| ↳ members  | `a` add member · `x` remove member (owner only) |
 
 To join a group, start the CLI once (so your public key is published) and give the owner the
 *commitment* shown on your home screen; they add you with `a`.
@@ -188,6 +205,11 @@ Each group is a Semaphore Merkle tree whose leaves are its members' *commitments
   keys but can't open them.
 - Public keys come from the server, so the CLI checks that each one hashes to the expected
   commitment. A malicious server can make a download fail, but can't read or swap files.
+- **Removing a member rotates the key.** The owner's CLI makes a new group key (the next
+  *epoch*) and wraps it for every member that stays. The removed member's commitment leaves the
+  tree, so their proofs stop working, and files uploaded from then on use a key they never get.
+  Each file remembers the epoch it was encrypted with, so older files stay readable; members
+  added later receive the keys of every epoch.
 - The server still sees file **names**, sizes and when they change.
 
 See [cli/src/crypto/mod.rs](cli/src/crypto/mod.rs) for the details.
@@ -224,15 +246,32 @@ Commitments, public keys and roots are decimal strings. `proof` is the JSON from
 | GET  | `/identity/{commitment}` | — | `{"commitment", "public_key"}` |
 | POST | `/groups` | `{"name", "owner_commitment", "wrapped_key", "proof"}` (identity proof) | `201` group |
 | POST | `/groups/query` | `{"commitment", "proof"}` (identity proof) | groups the caller is in |
-| POST | `/groups/{id}/members` | `{"commitment", "wrapped_key", "proof"}` (owner's identity proof) | updated group |
-| POST | `/groups/{id}/files/list` | `{"proof"}` (member proof) | `["name", ...]` |
-| POST | `/groups/{id}/files` | `{"name", "content" (base64 ciphertext), "proof"}` (member proof) | `201` |
-| POST | `/groups/{id}/files/download` | `{"name", "proof"}` (member proof) | `{"name", "content" (base64 ciphertext)}` |
+| POST | `/groups/{id}/members` | `{"commitment", "wrapped_keys": [{"epoch", "key"}, ...], "proof"}` (owner's identity proof) | updated group |
+| POST | `/groups/{id}/members/remove` | `{"commitment", "new_epoch", "wrapped_keys": [{"member", "key"}, ...], "proof"}` (owner's identity proof) | updated group |
+| POST | `/groups/{id}/files/list` | `{"proof"}` (member proof) | `[{"name", "size", "key_epoch"}, ...]` |
+| POST | `/groups/{id}/files` | `{"name", "key_epoch", "content" (base64 ciphertext), "proof"}` (member proof) | `201` |
+| POST | `/groups/{id}/files/download` | `{"name", "proof"}` (member proof) | `{"name", "key_epoch", "content" (base64 ciphertext)}` |
+| POST | `/groups/{id}/files/delete` | `{"name", "proof"}` (member proof) | `204` |
 
-A group is `{"id", "name", "merkle_root", "owner_commitment", "members", "my_wrapped_key"}`.
+A group is `{"id", "name", "merkle_root", "owner_commitment", "members", "key_epoch", "my_wrapped_keys"}`.
 
 Error codes: `400` malformed request · `401` invalid proof · `403` not the owner · `404` not found ·
-`409` proof already used or duplicate member.
+`409` proof already used, duplicate member, or the group changed meanwhile (fetch it and retry) ·
+`413` file too large or group over its quota · `429` too many requests.
+
+### Server settings
+
+Besides the `DB_*` variables, the server reads (all optional):
+
+| Variable | Default | |
+|----------|---------|---|
+| `API_ADDR` | `127.0.0.1:3000` | Address to listen on. |
+| `TLS_CERT_FILE`, `TLS_KEY_FILE` | — | Serve HTTPS with this certificate and key (PEM). |
+| `FILES_DIR` | `data/files` | Where the encrypted files are stored. |
+| `DB_POOL_SIZE` | `16` | Database connections kept open. |
+| `MAX_FILE_BYTES` | `20971520` (20 MiB) | Biggest file, encrypted. |
+| `MAX_GROUP_BYTES` | `524288000` (500 MiB) | Total size of a group's files. |
+| `RATE_LIMIT_PER_MINUTE` | `120` | Requests per minute from one IP; `0` turns it off. Behind a reverse proxy every request comes from the proxy's IP, so limit there instead. |
 
 ### Useful Docker commands
 
@@ -265,13 +304,17 @@ zkBox is a learning project and hasn't been audited. What it protects against, a
   (use HTTPS, and Tor or a VPN if that matters);
 - refuse requests, delete files or hand out stale data (availability isn't protected).
 
+**Removing a member doesn't erase what they already had:** they keep the keys of the epochs they
+were in, so anything they downloaded (or a copy of the old ciphertext) stays readable to them.
+Only files uploaded after their removal are out of their reach. Re-upload a file if it matters.
+
 **Not implemented yet:**
-- removing members, deleting files or groups (removing a member would also need a new group key);
+- deleting groups, or leaving a group yourself (the owner has to remove you);
 - invitations: you have to pass your commitment to the owner by hand;
-- backing up or restoring your identity: if you lose the credential store, you lose access.
-  On systems without one (e.g. WSL) the secret is stored unencrypted in `~/.config/zkbox/`;
-- if the owner adds a member while someone else is uploading, the Merkle root changes and that
-  upload fails; it has to be retried.
+- on systems without a credential store (e.g. WSL) the identity secret is stored unencrypted
+  in `~/.config/zkbox/` (readable only by your user). Back it up with `identity export`;
+- if the group changes (a member is added or removed) while someone is uploading, the Merkle root
+  changes and the upload is rejected; the CLI fetches the group and retries once.
 
 The zkey hashes in [common/src/zkey.rs](common/src/zkey.rs) were computed from the official
 artifacts when they were added; they detect any later change, not a file that was already tampered with.
