@@ -27,15 +27,11 @@ pub struct Session {
     keys: HashMap<(i32, i32), GroupKey>,
 }
 
-fn short(commitment: &str) -> String {
-    if commitment.len() <= 20 {
-        commitment.to_string()
-    } else {
-        format!(
-            "{}…{}",
-            &commitment[..10],
-            &commitment[commitment.len() - 8..]
-        )
+/// A commitment shortened for display.
+pub fn short(c: &str) -> String {
+    match c.len() {
+        0..=20 => c.to_string(),
+        n => format!("{}…{}", &c[..10], &c[n - 8..]),
     }
 }
 
@@ -63,6 +59,24 @@ impl Session {
         self.api.base().to_string()
     }
 
+    fn owner_proof(&self, message: &str) -> Result<String> {
+        zk::owner_proof(&self.identity, message)
+    }
+
+    fn member_proof(&self, group: &GroupInfo, message: &str) -> Result<String> {
+        zk::membership_proof(&self.identity, &group.members, message)
+    }
+
+    fn is_owner(&self, group: &GroupInfo) -> bool {
+        group.owner_commitment == self.me()
+    }
+
+    fn write_token(&self, group: &GroupInfo, name: &str) -> Option<String> {
+        self.state
+            .write_token(&self.server(), group.id, name)
+            .map(String::from)
+    }
+
     /// Publishes our public key if the server doesn't have it yet
     /// (owners need it to share group keys with us).
     pub fn ensure_registered(&self) -> Result<()> {
@@ -73,10 +87,7 @@ impl Session {
             .is_some_and(|pk| pk == crypto::public_key(&self.identity));
         if !known {
             let pk = crypto::public_key(&self.identity);
-            let proof = zk::owner_proof(
-                &self.identity,
-                &common::register_identity_message(self.me(), &pk),
-            )?;
+            let proof = self.owner_proof(&common::register_identity_message(self.me(), &pk))?;
             self.api.register_identity(self.me(), pk, proof)?;
         }
         Ok(())
@@ -96,7 +107,7 @@ impl Session {
 
     /// All the groups we're in (owned ones included). Needs a proof.
     pub fn groups(&self) -> Result<Vec<GroupInfo>> {
-        let proof = zk::owner_proof(&self.identity, &common::query_groups_message(self.me()))?;
+        let proof = self.owner_proof(&common::query_groups_message(self.me()))?;
         self.api.query_groups(self.me(), proof)
     }
 
@@ -112,10 +123,7 @@ impl Session {
         let key = crypto::new_group_key();
         let my_point = crypto::verified_point(&crypto::public_key(&self.identity), self.me())?;
         let wrapped = crypto::wrap_group_key(&self.identity, self.me(), my_point, 0, &key)?;
-        let proof = zk::owner_proof(
-            &self.identity,
-            &common::create_group_message(name, &wrapped),
-        )?;
+        let proof = self.owner_proof(&common::create_group_message(name, &wrapped))?;
         let group = self.api.create_group(name, self.me(), wrapped, proof)?;
         if group.owner_commitment != self.me() {
             bail!("the server created the group with another owner");
@@ -131,7 +139,7 @@ impl Session {
 
     /// True if we own the group, or checked who its owner is.
     pub fn owner_verified(&self, group: &GroupInfo) -> bool {
-        group.owner_commitment == self.me()
+        self.is_owner(group)
             || self.state.owner(&self.server(), group.id) == Some(group.owner_commitment.as_str())
     }
 
@@ -198,14 +206,15 @@ impl Session {
         };
         let known_set: BTreeSet<&str> = known.iter().map(String::as_str).collect();
         let reported: BTreeSet<&str> = group.members.iter().map(String::as_str).collect();
-        let extra: Vec<String> = reported.difference(&known_set).map(|m| short(m)).collect();
+        let list = |a: &BTreeSet<&str>, b| a.difference(b).map(|m| short(m)).collect::<Vec<_>>();
+        let extra = list(&reported, &known_set);
         if !extra.is_empty() {
             bail!(
                 "the server lists member(s) you never added: {}. Not sharing the group key with them",
                 extra.join(", ")
             );
         }
-        let missing: Vec<String> = known_set.difference(&reported).map(|m| short(m)).collect();
+        let missing = list(&known_set, &reported);
         if !missing.is_empty() {
             bail!(
                 "the server is missing member(s) you added: {}",
@@ -217,24 +226,22 @@ impl Session {
 
     /// Owner only: adds `member` and shares every group key so far with them.
     pub fn add_member(&mut self, group: &GroupInfo, member: &str) -> Result<GroupInfo> {
-        if group.owner_commitment != self.me() {
+        if !self.is_owner(group) {
             bail!("only the owner can add members");
         }
         zk::commitment_to_element(member)?;
         let mut members = self.known_members(group)?;
         let member_point = self.point_of(member)?;
-        let mut wrapped_keys = Vec::new();
-        for epoch in 0..=group.key_epoch {
-            let key = self.group_key(group, epoch)?;
-            wrapped_keys.push(WrappedKey {
-                epoch,
-                key: crypto::wrap_group_key(&self.identity, member, member_point, epoch, &key)?,
-            });
-        }
-        let proof = zk::owner_proof(
-            &self.identity,
-            &common::add_member_message(group.id, member, &wrapped_keys),
-        )?;
+        let wrapped_keys = (0..=group.key_epoch)
+            .map(|epoch| {
+                let key = self.group_key(group, epoch)?;
+                let key =
+                    crypto::wrap_group_key(&self.identity, member, member_point, epoch, &key)?;
+                Ok(WrappedKey { epoch, key })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let proof =
+            self.owner_proof(&common::add_member_message(group.id, member, &wrapped_keys))?;
         let updated = self.api.add_member(group.id, member, wrapped_keys, proof)?;
         members.push(member.to_string());
         let server = self.server();
@@ -247,7 +254,7 @@ impl Session {
     /// encrypted with it, so the removed member can't read them even if they
     /// got hold of the ciphertext.
     pub fn remove_member(&mut self, group: &GroupInfo, member: &str) -> Result<GroupInfo> {
-        if group.owner_commitment != self.me() {
+        if !self.is_owner(group) {
             bail!("only the owner can remove members");
         }
         if member == self.me() {
@@ -260,18 +267,19 @@ impl Session {
         let remaining: Vec<String> = members.into_iter().filter(|m| m != member).collect();
         let new_epoch = group.key_epoch + 1;
         let key = crypto::new_group_key();
-        let mut wrapped_keys = Vec::new();
-        for m in &remaining {
-            let point = self.point_of(m)?;
-            wrapped_keys.push(MemberKey {
-                member: m.clone(),
-                key: crypto::wrap_group_key(&self.identity, m, point, new_epoch, &key)?,
-            });
-        }
-        let proof = zk::owner_proof(
-            &self.identity,
-            &common::remove_member_message(group.id, member, new_epoch, &wrapped_keys),
-        )?;
+        let wrapped_keys = remaining
+            .iter()
+            .map(|m| {
+                let point = self.point_of(m)?;
+                let key = crypto::wrap_group_key(&self.identity, m, point, new_epoch, &key)?;
+                Ok(MemberKey {
+                    member: m.clone(),
+                    key,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let message = common::remove_member_message(group.id, member, new_epoch, &wrapped_keys);
+        let proof = self.owner_proof(&message)?;
         let updated = self
             .api
             .remove_member(group.id, member, new_epoch, wrapped_keys, proof)?;
@@ -284,11 +292,7 @@ impl Session {
     // -------------------------------------------------------------- files
 
     pub fn files(&self, group: &GroupInfo) -> Result<Vec<FileEntry>> {
-        let proof = zk::membership_proof(
-            &self.identity,
-            &group.members,
-            &common::list_files_message(group.id),
-        )?;
+        let proof = self.member_proof(group, &common::list_files_message(group.id))?;
         self.api.list_files(group.id, proof)
     }
 
@@ -304,11 +308,7 @@ impl Session {
     ) -> Result<i32> {
         let server = self.server();
         let version = current.map_or(1, |f| f.version + 1);
-        let my_token = self
-            .state
-            .write_token(&server, group.id, name)
-            .map(String::from);
-        let (token, write_token) = match (current, my_token) {
+        let (token, write_token) = match (current, self.write_token(group, name)) {
             // Replacing our own file: keep its token.
             (Some(_), Some(t)) => (t.clone(), Some(t)),
             // Files from before tokens can be replaced by any member.
@@ -322,7 +322,7 @@ impl Session {
         let key = self.group_key(group, epoch)?;
         let blob = crypto::encrypt_file(&key, group.id, name, version, plaintext)?;
         let message = common::upload_message(group.id, name, epoch, version, &token_hash, &blob);
-        let proof = zk::membership_proof(&self.identity, &group.members, &message)?;
+        let proof = self.member_proof(group, &message)?;
         let req = UploadFileRequest {
             name: name.into(),
             key_epoch: epoch,
@@ -342,11 +342,7 @@ impl Session {
     /// uploaded in). Fails if the server hands out an older version than one
     /// we've already seen.
     pub fn download(&mut self, group: &GroupInfo, name: &str) -> Result<Vec<u8>> {
-        let proof = zk::membership_proof(
-            &self.identity,
-            &group.members,
-            &common::download_message(group.id, name),
-        )?;
+        let proof = self.member_proof(group, &common::download_message(group.id, name))?;
         let (file, blob) = self.api.download(group.id, name, proof)?;
         let server = self.server();
         if let Some(seen) = self.state.seen_version(&server, group.id, name)
@@ -370,32 +366,19 @@ impl Session {
     pub fn delete_file(&mut self, group: &GroupInfo, name: &str) -> Result<()> {
         let server = self.server();
         let message = common::delete_file_message(group.id, name);
-        let token = self
-            .state
-            .write_token(&server, group.id, name)
-            .map(String::from);
-        match token {
-            Some(token) => {
-                let proof = zk::membership_proof(&self.identity, &group.members, &message)?;
-                self.api.delete_file(group.id, name, Some(token), proof)?;
-            }
-            None if group.owner_commitment == self.me() => {
-                let proof = zk::owner_proof(&self.identity, &message)?;
-                self.api.delete_file(group.id, name, None, proof)?;
-            }
+        let token = self.write_token(group, name);
+        let proof = match token {
+            Some(_) => self.member_proof(group, &message)?,
+            None if self.is_owner(group) => self.owner_proof(&message)?,
             None => bail!("only whoever uploaded '{name}', or the group owner, can delete it"),
-        }
+        };
+        self.api.delete_file(group.id, name, token, proof)?;
         self.state.forget_file(&server, group.id, name)
     }
 
     /// True if we can replace or delete this file.
     pub fn can_modify(&self, group: &GroupInfo, file: &FileEntry) -> bool {
-        file.version == 0
-            || group.owner_commitment == self.me()
-            || self
-                .state
-                .write_token(&self.server(), group.id, &file.name)
-                .is_some()
+        file.version == 0 || self.is_owner(group) || self.write_token(group, &file.name).is_some()
     }
 }
 

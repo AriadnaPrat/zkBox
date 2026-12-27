@@ -10,9 +10,20 @@ use common::{
 };
 
 use crate::api::AppState;
-use crate::database::{GroupRow, NewFile};
+use crate::database::{FileRow, GroupRow, NewFile};
 use crate::error::AppError;
 use crate::proof;
+
+impl From<FileRow> for FileEntry {
+    fn from(f: FileRow) -> Self {
+        FileEntry {
+            name: f.name,
+            size: f.size,
+            key_epoch: f.key_epoch,
+            version: f.version,
+        }
+    }
+}
 
 /// A group's current tree: membership proofs must be made against this root,
 /// for a tree of this depth.
@@ -76,12 +87,7 @@ pub async fn list_files(
         .get_files_per_group(id)
         .await?
         .into_iter()
-        .map(|f| FileEntry {
-            name: f.name,
-            size: f.size,
-            key_epoch: f.key_epoch,
-            version: f.version,
-        })
+        .map(FileEntry::from)
         .collect();
     Ok(Json(files))
 }

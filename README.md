@@ -349,3 +349,9 @@ Only files uploaded after their removal are out of their reach. Re-upload a file
 
 The zkey hashes in [common/src/zkey.rs](common/src/zkey.rs) were computed from the official
 artifacts when they were added; they detect any later change, not a file that was already tampered with.
+
+## AI usage
+
+This project was developed with the help of AI ([Claude Code](https://claude.com/claude-code)). It was
+used to write and refactor code, tests and documentation. The design decisions, and the review and
+testing of every change, were done by the author.

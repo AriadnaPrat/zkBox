@@ -8,6 +8,7 @@ use ratatui::{
 };
 
 use super::{App, Confirm, InputPurpose, ListKind, Pane, Screen};
+use crate::session::short;
 
 pub fn draw(app: &App, frame: &mut Frame) {
     let [body, status] = Layout::default()
@@ -64,19 +65,31 @@ fn keys(pairs: &[(&str, &str)]) -> Line<'static> {
     Line::from(spans)
 }
 
+/// The thick frame of a full screen, with its key hints at the bottom.
+fn screen_block<'a>(title: impl Into<String>, hints: &[(&str, &str)]) -> Block<'a> {
+    Block::bordered()
+        .title(Line::from(title.into().bold()).centered())
+        .title_bottom(keys(hints).centered())
+        .border_set(border::THICK)
+}
+
+/// Clears a centered area and draws a popup in it.
+fn popup(frame: &mut Frame, area: Rect, height: u16, block: Block, lines: Vec<Line>, trim: bool) {
+    let area = centered(area, 70, height);
+    frame.render_widget(Clear, area);
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim }).block(block), area);
+}
+
 fn home(app: &App, frame: &mut Frame, area: Rect) {
-    let block = Block::bordered()
-        .title(Line::from(" zkBox ".bold()).centered())
-        .title_bottom(
-            keys(&[
-                ("1", "My groups"),
-                ("2", "Joined groups"),
-                ("3", "Create group"),
-                ("q", "Quit"),
-            ])
-            .centered(),
-        )
-        .border_set(border::THICK);
+    let block = screen_block(
+        " zkBox ",
+        &[
+            ("1", "My groups"),
+            ("2", "Joined groups"),
+            ("3", "Create group"),
+            ("q", "Quit"),
+        ],
+    );
 
     let text = vec![
         Line::from(
@@ -103,18 +116,15 @@ fn group_list(app: &App, kind: ListKind, frame: &mut Frame, area: Rect) {
         ListKind::Owned => " My groups ",
         ListKind::Joined => " Joined groups ",
     };
-    let block = Block::bordered()
-        .title(Line::from(title.bold()).centered())
-        .title_bottom(
-            keys(&[
-                ("↑↓", "Move"),
-                ("Enter", "Open"),
-                ("r", "Refresh"),
-                ("Esc", "Back"),
-            ])
-            .centered(),
-        )
-        .border_set(border::THICK);
+    let block = screen_block(
+        title,
+        &[
+            ("↑↓", "Move"),
+            ("Enter", "Open"),
+            ("r", "Refresh"),
+            ("Esc", "Back"),
+        ],
+    );
 
     if app.groups.is_empty() {
         let msg = match kind {
@@ -166,10 +176,7 @@ fn group(app: &App, frame: &mut Frame, area: Rect) {
     }
     hints.extend([("r", "Refresh"), ("Esc", "Back")]);
 
-    let outer = Block::bordered()
-        .title(Line::from(format!(" #{} {} ", g.id, g.name).bold()).centered())
-        .title_bottom(keys(&hints).centered())
-        .border_set(border::THICK);
+    let outer = screen_block(format!(" #{} {} ", g.id, g.name), &hints);
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
 
@@ -251,12 +258,11 @@ fn group(app: &App, frame: &mut Frame, area: Rect) {
 }
 
 fn pane_block(title: &str, focused: bool) -> Block<'_> {
-    let block = Block::new().borders(Borders::ALL).title(title);
-    if focused {
-        block.border_style(Style::new().fg(Color::Cyan))
-    } else {
-        block
-    }
+    let color = if focused { Color::Cyan } else { Color::Reset };
+    Block::new()
+        .borders(Borders::ALL)
+        .title(title)
+        .border_style(color)
 }
 
 fn size(bytes: i64) -> String {
@@ -285,17 +291,8 @@ fn confirm(what: &Confirm, frame: &mut Frame, area: Rect) {
             ],
         ),
     };
-    let popup = centered(area, 70, 6);
-    frame.render_widget(Clear, popup);
-    let block = Block::bordered()
-        .title(Line::from(title.bold()))
-        .title_bottom(keys(&[("y", "Yes"), ("n", "No")]).centered())
-        .border_set(border::THICK)
-        .border_style(Style::new().fg(Color::Red));
-    frame.render_widget(
-        Paragraph::new(lines).wrap(Wrap { trim: true }).block(block),
-        popup,
-    );
+    let block = screen_block(title, &[("y", "Yes"), ("n", "No")]).border_style(Color::Red);
+    popup(frame, area, 6, block, lines, true);
 }
 
 fn input(app: &App, purpose: InputPurpose, frame: &mut Frame, area: Rect) {
@@ -314,39 +311,18 @@ fn input(app: &App, purpose: InputPurpose, frame: &mut Frame, area: Rect) {
             "e.g. C:\\Users\\me\\notes.txt or ./notes.txt",
         ),
     };
-    let popup = centered(area, 70, 7);
-    frame.render_widget(Clear, popup);
-    let block = Block::bordered()
-        .title(Line::from(title.bold()))
-        .title_bottom(keys(&[("Enter", "OK"), ("Esc", "Cancel")]).centered())
-        .border_set(border::THICK);
-    frame.render_widget(
-        Paragraph::new(vec![
-            Line::from(help.dim()),
-            Line::from(""),
-            Line::from(format!("> {}█", app.input)),
-        ])
-        .wrap(Wrap { trim: false })
-        .block(block),
-        popup,
-    );
+    let block = screen_block(title, &[("Enter", "OK"), ("Esc", "Cancel")]);
+    let lines = vec![
+        Line::from(help.dim()),
+        Line::from(""),
+        Line::from(format!("> {}█", app.input)),
+    ];
+    popup(frame, area, 7, block, lines, false);
 }
 
 fn highlight(list: List<'_>) -> List<'_> {
     list.highlight_style(Style::new().add_modifier(Modifier::REVERSED))
         .highlight_symbol("▶ ")
-}
-
-fn short(commitment: &str) -> String {
-    if commitment.len() <= 20 {
-        commitment.to_string()
-    } else {
-        format!(
-            "{}…{}",
-            &commitment[..10],
-            &commitment[commitment.len() - 8..]
-        )
-    }
 }
 
 fn centered(area: Rect, percent_x: u16, height: u16) -> Rect {

@@ -1,10 +1,12 @@
-//! Group logic: each group is a Semaphore Merkle tree (LeanIMT) whose leaves
+﻿//! Group logic: each group is a Semaphore Merkle tree (LeanIMT) whose leaves
 //! are identity commitments. The database stores the leaves in order; the tree
 //! is rebuilt from them whenever we need the root or a Merkle proof.
 
+use std::collections::BTreeSet;
+
 use semaphore::group::{Element, Group as SemaphoreGroup};
 
-use crate::database::Database;
+use crate::database::{Database, GroupRow};
 use crate::error::AppError;
 
 /// Parses a decimal commitment string into a Merkle tree leaf (little-endian bytes).
@@ -19,12 +21,25 @@ pub fn element_to_string(element: &Element) -> String {
     common::leaf_to_decimal(element)
 }
 
+fn semaphore_err(e: impl std::fmt::Debug) -> AppError {
+    AppError::Semaphore(format!("{e:?}"))
+}
+
+/// The group, if `caller` owns it.
+async fn owned_group(db: &Database, id: i32, caller: &str) -> Result<GroupRow, AppError> {
+    let group = db.get_group(id).await?.ok_or(AppError::NotFound(id))?;
+    if group.owner_commitment != caller {
+        return Err(AppError::NotOwner);
+    }
+    Ok(group)
+}
+
 fn tree_of(members: &[String]) -> Result<SemaphoreGroup, AppError> {
     let leaves = members
         .iter()
         .map(|c| commitment_to_element(c))
         .collect::<Result<Vec<_>, _>>()?;
-    SemaphoreGroup::new(&leaves).map_err(|e| AppError::Semaphore(format!("{e:?}")))
+    SemaphoreGroup::new(&leaves).map_err(semaphore_err)
 }
 
 fn root_of(tree: &SemaphoreGroup) -> Option<String> {
@@ -69,13 +84,7 @@ pub async fn add_member(
     member_commitment: &str,
     keys: &[(i32, String)],
 ) -> Result<String, AppError> {
-    let group = db
-        .get_group(group_id)
-        .await?
-        .ok_or(AppError::NotFound(group_id))?;
-    if group.owner_commitment != caller_commitment {
-        return Err(AppError::NotOwner);
-    }
+    owned_group(db, group_id, caller_commitment).await?;
 
     let leaf = commitment_to_element(member_commitment)?;
     let mut tree = load_tree(db, group_id).await?;
@@ -85,8 +94,7 @@ pub async fn add_member(
     let old_root = root_of(&tree);
 
     let leaf_index = tree.size() as i32;
-    tree.add_member(leaf)
-        .map_err(|e| AppError::Semaphore(format!("{e:?}")))?;
+    tree.add_member(leaf).map_err(semaphore_err)?;
     let root =
         root_of(&tree).ok_or_else(|| AppError::Semaphore("empty tree after insert".into()))?;
 
@@ -114,13 +122,7 @@ pub async fn remove_member(
     new_epoch: i32,
     keys: &[(String, String)],
 ) -> Result<String, AppError> {
-    let group = db
-        .get_group(group_id)
-        .await?
-        .ok_or(AppError::NotFound(group_id))?;
-    if group.owner_commitment != caller_commitment {
-        return Err(AppError::NotOwner);
-    }
+    let group = owned_group(db, group_id, caller_commitment).await?;
     if member_commitment == group.owner_commitment {
         return Err(AppError::BadRequest(
             "the owner can't remove themselves".into(),
@@ -140,11 +142,9 @@ pub async fn remove_member(
         .collect();
 
     // The new key must reach every remaining member and nobody else.
-    let mut wanted: Vec<&str> = remaining.iter().map(String::as_str).collect();
-    let mut given: Vec<&str> = keys.iter().map(|(m, _)| m.as_str()).collect();
-    wanted.sort_unstable();
-    given.sort_unstable();
-    if wanted != given {
+    let wanted: BTreeSet<&str> = remaining.iter().map(String::as_str).collect();
+    let given: BTreeSet<&str> = keys.iter().map(|(m, _)| m.as_str()).collect();
+    if wanted != given || keys.len() != remaining.len() {
         return Err(AppError::BadRequest(
             "the new key must be wrapped once for every remaining member".into(),
         ));

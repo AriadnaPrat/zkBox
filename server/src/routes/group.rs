@@ -46,6 +46,12 @@ async fn owner_of(db: &Database, id: i32) -> Result<GroupRow, AppError> {
     db.get_group(id).await?.ok_or(AppError::NotFound(id))
 }
 
+/// The group as it is now, seen by `viewer`.
+async fn reload(db: &Database, id: i32, viewer: &str) -> Result<Json<GroupInfo>, AppError> {
+    let row = owner_of(db, id).await?;
+    Ok(Json(group_info(db, row, viewer).await?))
+}
+
 /// `POST /groups`: creates a group. The proof must be made over a one-leaf
 /// tree containing the owner's commitment (its root is the commitment itself),
 /// which proves the caller holds that identity.
@@ -67,9 +73,10 @@ pub async fn create_group(
 
     let db = &state.db;
     let id = group::create_group(db, name, &req.owner_commitment, Some(&req.wrapped_key)).await?;
-    let row = owner_of(db, id).await?;
-    let info = group_info(db, row, &req.owner_commitment).await?;
-    Ok((StatusCode::CREATED, Json(info)))
+    Ok((
+        StatusCode::CREATED,
+        reload(db, id, &req.owner_commitment).await?,
+    ))
 }
 
 /// `POST /groups/query`: the groups the caller is a member of (owned ones
@@ -122,14 +129,13 @@ pub async fn add_member(
     proof::verify_and_burn(db, &req.proof, &group.owner_commitment, 1, &message).await?;
 
     db.insert_identity(&req.commitment).await?;
-    let keys: Vec<(i32, String)> = req
+    let keys: Vec<_> = req
         .wrapped_keys
         .into_iter()
         .map(|k| (k.epoch, k.key))
         .collect();
     group::add_member(db, id, &group.owner_commitment, &req.commitment, &keys).await?;
-    let row = owner_of(db, id).await?;
-    Ok(Json(group_info(db, row, &group.owner_commitment).await?))
+    reload(db, id, &group.owner_commitment).await
 }
 
 /// `POST /groups/{id}/members/remove`: the owner removes a member and
@@ -153,7 +159,7 @@ pub async fn remove_member(
         common::remove_member_message(id, &req.commitment, req.new_epoch, &req.wrapped_keys);
     proof::verify_and_burn(db, &req.proof, &group.owner_commitment, 1, &message).await?;
 
-    let keys: Vec<(String, String)> = req
+    let keys: Vec<_> = req
         .wrapped_keys
         .into_iter()
         .map(|k| (k.member, k.key))
@@ -167,6 +173,5 @@ pub async fn remove_member(
         &keys,
     )
     .await?;
-    let row = owner_of(db, id).await?;
-    Ok(Json(group_info(db, row, &group.owner_commitment).await?))
+    reload(db, id, &group.owner_commitment).await
 }
